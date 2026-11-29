@@ -29,8 +29,13 @@ if out="$("$ROOT/scripts/build.sh" 2>&1)"; then bad "build.sh no-arg fails"; els
 fi
 
 # Exclude lists: the hash list and the rsync flags come from one list.
-# shellcheck disable=SC1091 # sourced from the repo under test
-. "$ROOT/scripts/source-stamp.sh"
+# source-stamp.sh is a shared script fetched from the private build-host repo
+# at the pinned shared-vN. Without that checkout (public CI) these cells are
+# printed as SKIP with the reason; they are never counted as passes.
+skipped=0
+if stamp="$("$ROOT/scripts/shared.sh" --resolve source-stamp.sh 2>/dev/null)" && [ -f "$stamp" ]; then
+# shellcheck source=/dev/null # fetched at the pinned shared-vN
+. "$stamp"
 # shellcheck disable=SC1091
 . "$ROOT/scripts/source-stamp-excludes.sh"
 flags="$(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES")"
@@ -49,5 +54,10 @@ s2="$(source_stamp_compute "$TMP/src" "$SOURCE_STAMP_EXCLUDES" 2>/dev/null)"
 echo b > "$TMP/src/Source_Files/x.cpp"
 s3="$(source_stamp_compute "$TMP/src" "$SOURCE_STAMP_EXCLUDES" 2>/dev/null)"
 if [ -n "$s1" ] && [ "$s1" = "$s2" ] && [ "$s1" != "$s3" ]; then ok "source stamp tracks sources only"; else bad "source stamp tracks sources only ($s1 $s2 $s3)"; fi
+else
+	skipped=6
+	echo "SKIP 6 source-stamp cells: needs an old-mac-build-host checkout (sibling dir or OLDMAC_BUILDHOST_REPO)"
+fi
 
-[ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
+[ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
+if [ "$skipped" -gt 0 ]; then echo "passed, $skipped skipped (environment)"; else echo "all passed"; fi

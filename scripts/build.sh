@@ -76,6 +76,10 @@ fi
 			exit 1
 		fi
 
+for f in "$DEPS/lib/libopenal.a" "$DEPS/lib/libSDL2_ttf.a"; do
+	[ -e "$f" ] || { echo "build.sh: ppc input missing: $f (scripts/build-deps-ppc.sh builds the deps)" >&2; exit 1; }
+done
+
 # Ensure SDL2 headers accessible as <SDL2/SDL.h> and <SDL.h>
 ln -sf "$SDL_DIR/include/SDL2" "$DEPS/include/SDL2"
 cp "$DEPS/include/SDL_ttf.h" "$DEPS/include/SDL2/" 2>/dev/null || true
@@ -294,6 +298,10 @@ if [ "$_old_toolchain_works" = 1 ]; then
 echo "[build] using GCC 7.5 cross-toolchain (10.6 floor)"
 # Tell the local dylib fetch below which prefix this branch linked (#38).
 printf '%s\n' "$SDL_DIR" > ~/oldmac/alephone/build-x86_64/.sdl-dir
+
+for f in "$DEPS/lib/libopenal.a" "$DEPS/lib/libSDL2_ttf.a"; do
+	[ -e "$f" ] || { echo "build.sh: intel input missing: $f (scripts/build-deps-intel.sh builds the deps)" >&2; exit 1; }
+done
 
 # Ensure SDL2 headers accessible as <SDL2/SDL.h> and <SDL.h>
 ln -sf "$SDL_DIR/include/SDL2" "$DEPS/include/SDL2"

@@ -4,6 +4,13 @@ Search by ticket or date; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## package-dmg.sh history (moved from comments)
+alephone#9: a bare `git describe` named a client DMG after the server-v1.0.0 tag on the same commit; `--match 'release-*' --match 'v[0-9]*'` fixes it (2026-08-28).
+alephone#13: one Aleph One.app, not three; the icon is copied under its own filename because "Aleph One.icns" no longer matched CFBundleIconFile "AlephOne.icns" and Finder showed the blank icon.
+alephone#5: the fat binary crashed with dyld "Library not loaded" off the build host, so SDL2 is bundled into Contents/Frameworks. Safari quarantines the DMG and Finder re-applies the flag, so a quarantined app was App-Translocated away from its data files; "Fix Launch Problems.command" ships inside the "Aleph One" folder (a DMG-root sibling or a hidden helper did not survive a drag) and is self-contained. install_name_tool cannot parse the PPC slice ("cmdsize is zero"), so it runs only on the thin x86_64/arm64 slices and the standalone dylib.
+alephone#34: fully unsigned bundles are refused by RunningBoard on modern macOS ("Launchd job spawn failed"), so the non-ppc slices are signed and the ppc slice stays byte-identical. alephone#40: the workstation's lipo cannot list or thin ppc, so llvm-lipo thins, signs and -replaces each non-ppc slice. A signing failure now fails the package, and the slices dir is removed by one EXIT trap.
+`-layout SPUD`: hdiutil's default GPT image does not mount on Panther ("no mountable file systems").
+
 ## alephone#11 PPC link flags: why -force_load and the unexport deny-list (moved from build.sh)
 Symptom: Leopard AudioToolbox/CoreAudio/OpenGL re-export the system libstdc++.6.dylib, so libstdc++ symbols resolved cross-image into it (bad vtable, EXC_BAD_INSTRUCTION; 188 lazy binds).
 Fix: -static-libstdc++ -static-libgcc plus -Wl,-force_load of libstdc++.a/libgcc.a, and -unexported_symbols_list scripts/ppc-libstdcxx-unexport-list.txt (a deny-list of std::/__gnu_cxx::/__cxxabiv1::, global operator new/delete, and Itanium std abbreviations such as _ZTVSi).
@@ -11,9 +18,9 @@ Not an allow-list: -exported_symbols_list (only _main) crashed Tiger at startup 
 Regenerate the list (nm -m snapshot; see its header) when the flags, toolchain or libstdc++.a change, and re-verify with a DYLD_PRINT_BINDINGS trace, not just a rebuild.
 
 ## alephone#47 Radeon 9700 (R300): shader renderer 0.1 fps, now auto-picks classic GL
-Symptom: 0.1 fps on qemu-tiger3d (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
+Symptom: 0.1 fps on the QEMU VM host (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
 Fix: screen.cpp known_bad_shader_gpu GL_RENDERER match (alephone#16) adds "Radeon 9700". package-dmg.sh: guard `cat` of absent lipo log.
-Verified qemu-tiger3d, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-sdk-symbols.sh PASS (530 strong, 0 weak).
+Verified the QEMU VM host, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-sdk-symbols.sh PASS (530 strong, 0 weak).
 Real G5 iMac (Leopard 10.5.8, reports "Radeon 9600"): classic picked unforced, 30.3/59.9/59.8 fps, no regression.
 Caveat: the literal "Radeon 9700" match is VM-evidence-only; no real 9700/9800/X300-X600 card was available.
 

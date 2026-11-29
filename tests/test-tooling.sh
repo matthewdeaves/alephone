@@ -164,6 +164,23 @@ case "$(cat "$TMP/launch")" in *CLASSIC*) bad "bench-adapter leaves a real host 
 out="$(sbx FAKE_LOGFAIL=1 FAKE_LAUNCH="$TMP/launch" ALEPHONE_BENCH_SECS=0 bash -c "$(declare -f bl); SB='$SB'; TMP='$TMP'; bl realhost" 2>&1)"
 case "$out" in *EXIT=1*) ok "bench-adapter fails the round when the log is unreadable" ;; *) bad "bench-adapter unreadable log: $out" ;; esac
 case "$(cat "$TMP/wd/log.txt")" in *"BENCH FAIL: could not read"*) ok "bench-adapter records the unreadable log" ;; *) bad "bench-adapter log note" ;; esac
+# bench-fps.sh on the same fake ssh: classic GL is the default for a vm-role host only, ALEPHONE_BENCH_FORCE_CLASSIC=0 opts out.
+cp "$ROOT/scripts/bench-fps.sh" "$SB/scripts/"
+bf() { sbx RETRO_BENCH_LOCK="$1" FAKE_LAUNCH="$TMP/launch" "${@:2}" "$SB/scripts/bench-fps.sh" "$1" 1 0 >/dev/null 2>&1; }
+bf vmhost && case "$(cat "$TMP/launch")" in *ALEPHONE_FORCE_CLASSIC_GL=1*) ok "bench-fps defaults a vm host to classic GL" ;; *) bad "bench-fps vm classic default" ;; esac
+bf vmhost ALEPHONE_BENCH_FORCE_CLASSIC=0 && case "$(cat "$TMP/launch")" in *CLASSIC*) bad "bench-fps vm opt-out" ;; *) ok "bench-fps vm opt-out" ;; esac
+bf realhost && case "$(cat "$TMP/launch")" in *CLASSIC*) bad "bench-fps leaves a real host on the shader renderer" ;; *) ok "bench-fps leaves a real host on the shader renderer" ;; esac
+
+# package-dmg.sh: a signing failure fails the package and leaves no slices dir behind.
+ln -s "$ROOT/Xcode" "$SB/Xcode"; cp "$ROOT/scripts/package-dmg.sh" "$SB/scripts/"
+mkdir -p "$TMP/tmpd"; printf '#!/bin/sh\nexit 0\n' > "$SB/bin/otool"; chmod +x "$SB/bin/otool"
+pd() { env ALEPHONE_MARATHON_DATA="$TMP/sc/m1" ALEPHONE_MARATHON_2_DATA="$TMP/sc/m2" ALEPHONE_MARATHON_INFINITY_DATA="$TMP/sc/inf" ALEPHONE_BINARY="${PD_BIN:-$TMP/ppc750}" TMPDIR="$TMP/tmpd" PATH="$SB/bin:$PATH" "$SB/scripts/package-dmg.sh" 2>&1; }
+if out="$(pd)"; then bad "package-dmg fails without llvm-lipo"; else case "$out" in *"llvm-lipo not found"*) ok "package-dmg fails without llvm-lipo" ;; *) bad "package-dmg no llvm-lipo: $out" ;; esac; fi
+printf '#!/bin/sh\nexit 0\n' > "$SB/bin/llvm-lipo"; printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$SB/bin/codesign"; chmod +x "$SB/bin/llvm-lipo" "$SB/bin/codesign"
+printf '\xca\xfe\xba\xbe\0\0\0\x02\0\0\0\x12\0\0\0\x0a\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x07\0\0\0\x03\0\0\0\0\0\0\0\0\0\0\0\0' > "$TMP/fatppc"
+if out="$(PD_BIN="$TMP/fatppc" pd)"; then bad "package-dmg fails when codesign fails"; else case "$out" in *"signing the i386 slice failed"*) ok "package-dmg fails when codesign fails" ;; *) bad "package-dmg codesign failure: $out" ;; esac; fi
+eq "package-dmg removes its slices dir on failure" "$(ls "$TMP/tmpd")" ""
+
 out="$(FAKE_RELEASE_FAIL=1 FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" 2>&1 >/dev/null)"
 case "$out" in *"FAILED to release"*) ok "lib-fleet reports a failed release" ;; *) bad "lib-fleet reports a failed release: $out" ;; esac
 

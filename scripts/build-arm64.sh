@@ -178,8 +178,7 @@ ensure_arm64_deps
 
 # ---------------------------------------------------------------------------
 # Build in an isolated tree, not the shared working directory. Two sessions
-# can be in this repo at once (CLAUDE.md: "Nothing arbitrates WORKING
-# TREES"); an in-place `./configure && make` would drop generated files
+# can be in this repo at once and nothing arbitrates working trees; an in-place `./configure && make` would drop generated files
 # (Makefile, config.status, *.o) into a tree another session may be editing.
 # Same isolation ppc/x86_64 get from rsync'ing to a separate directory on the
 # remote build host -- this is the local equivalent.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-deps-intel.sh - Build 6 Aleph One dependencies for x86_64 Intel Mac on mini-intel
+# build-deps-intel.sh - Build 6 Aleph One dependencies for x86_64 Intel Mac on the x86_64 builder
 # Target: x86_64 Intel (Mac OS X 10.6+)
 # Toolchain: GCC 7.5.0 (~/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host/bin, or the legacy ~/gcc14-ppc-build)
 

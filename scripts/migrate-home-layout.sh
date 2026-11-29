@@ -8,7 +8,7 @@
 #   otherwise       -> claim HOST through the picker for the duration.
 #
 # Idempotent and cheap once done, so build.sh and the deps scripts call it on
-# every run: a host that was offline at migration time (mini-intel, 2026-09-22)
+# every run: a host that was offline at migration time (an offline host)
 # moves itself on its next build.
 #
 # Only the .pc/.la files in the deps prefixes embed the old absolute path

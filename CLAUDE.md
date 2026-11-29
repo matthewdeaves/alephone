@@ -5,7 +5,7 @@ Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Ma
 ## Traps
 - Never PR, push branches or file issues upstream; the maintainer refuses porting patches (see PORTING-PPC.md).
 - Never pipe picker acquisition; `| tail` hid a failed claim (see INCIDENTS.md, 2026-09-23).
-- PPC deps exist only on mini-intel: use `BUILD_HOSTS=mini-intel`; `BUILD_HOST=` skips the lock (see docs/BUILD-OPERATIONS.md).
+- PPC deps exist only on the PPC builder: set `BUILD_HOSTS` to it (name in the build-host docs); `BUILD_HOST=` skips the lock (see docs/BUILD-OPERATIONS.md).
 - Audit PPC undefined symbols against 10.3.9 before launch; one newer symbol makes dyld abort on a G3 (see PORTING-PPC.md).
 - Treat `std::locale` facet calls as PPC crash suspects (see docs/ppc-lessons.md).
 - Client tags use `vX.Y.Z`; server tags use `server-vX.Y.Z`; delete old releases without `--cleanup-tag` (see docs/RELEASE.md, BUGFIXES #9).

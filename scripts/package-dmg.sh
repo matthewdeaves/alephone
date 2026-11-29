@@ -109,14 +109,12 @@ create_app_bundle() {
 
 	# Info.plist
 	if [ -f "$PLIST_SRC" ]; then
-		cp "$PLIST_SRC" "$APP_DIR/Contents/Info.plist"
-		# Patch LSMinimumSystemVersion in the copied plist for Panther/Tiger support
-		sed -i '' -e '/<key>LSMinimumSystemVersion<\/key>/{n;s/<string>.*<\/string>/<string>10.3.9<\/string>/;}' "$APP_DIR/Contents/Info.plist"
-		# Replace Xcode variable placeholders that break modern Gatekeeper/LaunchServices
-		sed -i '' -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/org.bungie.alephone.${GAME_NAME// /}/g" \
-				  -e "s/A1_DISPLAY_VERSION/${VERSION}/g" \
-				  -e "s/A1_DATE_VERSION/${VERSION}/g" \
-				  "$APP_DIR/Contents/Info.plist"
+		# Patch LSMinimumSystemVersion for Panther/Tiger; replace Xcode placeholders that break Gatekeeper
+		sed -e '/<key>LSMinimumSystemVersion<\/key>/{n;s/<string>.*<\/string>/<string>10.3.9<\/string>/;}' \
+			-e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/org.bungie.alephone.${GAME_NAME// /}/g" \
+			-e "s/A1_DISPLAY_VERSION/${VERSION}/g" \
+			-e "s/A1_DATE_VERSION/${VERSION}/g" \
+			"$PLIST_SRC" > "$APP_DIR/Contents/Info.plist"
 	else
 		cat > "$APP_DIR/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -430,10 +428,18 @@ done | grep -q found && had_flag=1
 # non-recursive -d per file for older xattr builds (no -r flag at all on
 # some OS versions still in the fleet) that would otherwise just print
 # usage and do nothing.
-xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || true
+# Per-file xattr -d exits non-zero when the flag is absent, so success is
+# judged by re-scanning, not by exit codes.
+xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || :
 find "$TARGET" 2>/dev/null | while IFS= read -r f; do
-	xattr -d com.apple.quarantine "$f" >/dev/null 2>&1 || true
+	xattr -d com.apple.quarantine "$f" >/dev/null 2>&1 || :
 done
+if find "$TARGET" 2>/dev/null | while IFS= read -r f; do
+	has_quarantine "$f" && echo left
+done | grep -q left; then
+	echo "package-dmg.sh: could not clear the download flag on $TARGET" >&2
+	exit 1
+fi
 
 if [ "$had_flag" = 1 ]; then
 	echo "Cleared the download flag."

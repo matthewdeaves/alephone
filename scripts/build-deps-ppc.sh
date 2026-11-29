@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-deps-ppc.sh - Stage and cross-compile PPC dependencies on mini-intel
+# build-deps-ppc.sh - Stage and cross-compile PPC dependencies on the PPC builder
 # Target: powerpc-apple-darwin8, sysroot: MacOSX10.3.9.sdk
 # Toolchain: /Users/mini/gcc14-ppc
 # Output prefix: /Users/mini/oldmac/alephone/ppc-deps

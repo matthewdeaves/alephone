@@ -1,6 +1,6 @@
 #!/bin/sh
 # scripts/source-stamp-excludes.sh - Excludes for source stamp calculation in alephone
-SOURCE_STAMP_EXCLUDES='.git
+export SOURCE_STAMP_EXCLUDES='.git
 *.o
 *.a
 *.la

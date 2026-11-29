@@ -6,8 +6,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fails=0
+skipped=0
 ok()   { echo "ok   $1"; }
 bad()  { echo "FAIL $1"; fails=$((fails + 1)); }
+MACHO="$("$ROOT/scripts/shared.sh" --resolve macho-archs.sh 2>/dev/null)" || MACHO=
+skip() { echo "SKIP $1"; skipped=$((skipped + 1)); }
 eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: want '$3' got '$2'"; fi; }
 
 # Mach-O fixtures: header bytes only (magic, cputype, cpusubtype).
@@ -17,11 +20,13 @@ printf '\xcf\xfa\xed\xfe\x07\0\0\x01\x03\0\0\0' > "$TMP/x86_64"
 printf '\xca\xfe\xba\xbe\0\0\0\x02\0\0\0\x12\0\0\0\x0a\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x07\0\0\0\x03\0\0\0\0\0\0\0\0\0\0\0\0' > "$TMP/fat"
 printf 'not a macho file' > "$TMP/text"
 
-eq "macho-archs thin ppc750"  "$("$ROOT/scripts/macho-archs.sh" "$TMP/ppc750")" "ppc750"
-eq "macho-archs thin x86_64"  "$("$ROOT/scripts/macho-archs.sh" "$TMP/x86_64")" "x86_64"
-eq "macho-archs fat"          "$("$ROOT/scripts/macho-archs.sh" "$TMP/fat")" "ppc7400 i386"
-if "$ROOT/scripts/macho-archs.sh" "$TMP/text" >/dev/null 2>&1; then bad "macho-archs rejects text"; else ok "macho-archs rejects text"; fi
-if "$ROOT/scripts/macho-archs.sh" "$TMP/missing" >/dev/null 2>&1; then bad "macho-archs rejects missing file"; else ok "macho-archs rejects missing file"; fi
+if [ -n "$MACHO" ]; then
+eq "macho-archs thin ppc750"  "$("$MACHO" "$TMP/ppc750")" "ppc750"
+eq "macho-archs thin x86_64"  "$("$MACHO" "$TMP/x86_64")" "x86_64"
+eq "macho-archs fat"          "$("$MACHO" "$TMP/fat")" "ppc7400 i386"
+if "$MACHO" "$TMP/text" >/dev/null 2>&1; then bad "macho-archs rejects text"; else ok "macho-archs rejects text"; fi
+if "$MACHO" "$TMP/missing" >/dev/null 2>&1; then bad "macho-archs rejects missing file"; else ok "macho-archs rejects missing file"; fi
+else skip "macho-archs cells (pinned macho-archs.sh not resolvable; set OLDMAC_BUILDHOST_REPO)"; fi
 
 # Argument parsing: build.sh stops at usage before touching any host.
 if out="$("$ROOT/scripts/build.sh" 2>&1)"; then bad "build.sh no-arg fails"; else
@@ -32,7 +37,6 @@ fi
 # source-stamp.sh is a shared script fetched from the private build-host repo
 # at the pinned shared-vN. Without that checkout (public CI) these cells are
 # printed as SKIP with the reason; they are never counted as passes.
-skipped=0
 if stamp="$("$ROOT/scripts/shared.sh" --resolve source-stamp.sh 2>/dev/null)" && [ -f "$stamp" ]; then
 # shellcheck source=/dev/null # fetched at the pinned shared-vN
 . "$stamp"
@@ -174,12 +178,16 @@ bf realhost && case "$(cat "$TMP/launch")" in *CLASSIC*) bad "bench-fps leaves a
 # package-dmg.sh: a signing failure fails the package and leaves no slices dir behind.
 ln -s "$ROOT/Xcode" "$SB/Xcode"; cp "$ROOT/scripts/package-dmg.sh" "$SB/scripts/"
 mkdir -p "$TMP/tmpd"; printf '#!/bin/sh\nexit 0\n' > "$SB/bin/otool"; chmod +x "$SB/bin/otool"
+if [ -n "$MACHO" ]; then
+# the sandbox shared.sh is a fake, so the sandbox gets the pinned canonical macho-archs.sh itself
+cp "$MACHO" "$SB/scripts/macho-archs.sh"; chmod +x "$SB/scripts/macho-archs.sh"
 pd() { env ALEPHONE_MARATHON_DATA="$TMP/sc/m1" ALEPHONE_MARATHON_2_DATA="$TMP/sc/m2" ALEPHONE_MARATHON_INFINITY_DATA="$TMP/sc/inf" ALEPHONE_BINARY="${PD_BIN:-$TMP/ppc750}" TMPDIR="$TMP/tmpd" PATH="$SB/bin:$PATH" "$SB/scripts/package-dmg.sh" 2>&1; }
 if out="$(pd)"; then bad "package-dmg fails without llvm-lipo"; else case "$out" in *"llvm-lipo not found"*) ok "package-dmg fails without llvm-lipo" ;; *) bad "package-dmg no llvm-lipo: $out" ;; esac; fi
 printf '#!/bin/sh\nexit 0\n' > "$SB/bin/llvm-lipo"; printf '#!/bin/sh\necho boom >&2\nexit 1\n' > "$SB/bin/codesign"; chmod +x "$SB/bin/llvm-lipo" "$SB/bin/codesign"
 printf '\xca\xfe\xba\xbe\0\0\0\x02\0\0\0\x12\0\0\0\x0a\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x07\0\0\0\x03\0\0\0\0\0\0\0\0\0\0\0\0' > "$TMP/fatppc"
 if out="$(PD_BIN="$TMP/fatppc" pd)"; then bad "package-dmg fails when codesign fails"; else case "$out" in *"signing the i386 slice failed"*) ok "package-dmg fails when codesign fails" ;; *) bad "package-dmg codesign failure: $out" ;; esac; fi
 eq "package-dmg removes its slices dir on failure" "$(ls "$TMP/tmpd")" ""
+else skip "package-dmg cells (pinned macho-archs.sh not resolvable; set OLDMAC_BUILDHOST_REPO)"; fi
 
 out="$(FAKE_RELEASE_FAIL=1 FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" 2>&1 >/dev/null)"
 case "$out" in *"FAILED to release"*) ok "lib-fleet reports a failed release" ;; *) bad "lib-fleet reports a failed release: $out" ;; esac

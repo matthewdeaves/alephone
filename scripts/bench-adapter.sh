@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # bench-adapter.sh -- alephone's port adapter for bench-evidence.sh
 # (build-host#104, old-mac-build-host/docs/bench-evidence.md). Port-owned:
 # never synced from old-mac-build-host, never edited from there.

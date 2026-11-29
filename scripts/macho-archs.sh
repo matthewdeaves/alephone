@@ -24,6 +24,7 @@ f="${1:?usage: $0 FILE}"
 
 # u32 at byte offset $1, big-endian ($2=be) or little-endian ($2=le), as decimal.
 u32 () {
+	# shellcheck disable=SC2046 # od output is a deliberate word list
 	set -- $(od -An -tu1 -j "$1" -N4 "$f") "$2"
 	[ "$#" -eq 5 ] || { echo 0; return; }
 	if [ "$5" = be ]; then

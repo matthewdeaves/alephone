@@ -3,6 +3,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
 # alephone#22/#37, old-mac-build-host#81: source of truth for the Panther/G3
 # SDL2 2.0.3 tree moved from this repo's own local patch files to deps'
 # consolidated fork (matthewdeaves/SDL, per retro-agents/briefs/deps.md).
@@ -36,7 +37,7 @@ if [ -z "${BUILD_HOST:-}" ]; then
 fi
 trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
 
-ssh "$BUILD_HOST" 'bash -s' -- "$PIN" "$DEPS_SDL_REPO" "$DEPS_SDL_TAG" <<'REMOTE_BUILD'
+ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' -- "$PIN" "$DEPS_SDL_REPO" "$DEPS_SDL_TAG" <<'REMOTE_BUILD'
 set -euo pipefail
 
 PIN="$1"
@@ -47,6 +48,8 @@ SRC="$ROOT/panther-sdl2"
 BUILD="$ROOT/panther-sdl2-build.$$"
 FINAL="$ROOT/sdl2-ppc-tiger103"
 STAGE="$ROOT/.sdl-stage.$$"
+CLONE_LOG="$(mktemp /tmp/alephone-sdl2-ppc.XXXXXX)"
+trap 'rm -f "$CLONE_LOG"' EXIT
 MARKER=.alephone-sdl2-ppc-provenance
 EXPECTED="SDL2 2.0.3 pin=$PIN (matthewdeaves/SDL@$DEPS_SDL_TAG) target=powerpc-apple-darwin8 cpu=generic-g3 flags=-arch,ppc,-mmacosx-version-min=10.3,--disable-altivec,--disable-joystick"
 OBJC="$HOME/gcc14-ppc-objc/bin/powerpc-apple-darwin8-gcc"
@@ -107,11 +110,11 @@ if [ -d "$SRC/.git" ] && [ "$(git -C "$SRC" config --get remote.origin.url 2>/de
 	rm -rf "$SRC"
 fi
 if [ ! -d "$SRC/.git" ]; then
-	git clone --depth 1 --branch "$DEPS_SDL_TAG" "$DEPS_SDL_REPO" "$SRC" >/tmp/alephone-sdl2-ppc-checkout.log 2>&1
+	git clone --depth 1 --branch "$DEPS_SDL_TAG" "$DEPS_SDL_REPO" "$SRC" >"$CLONE_LOG" 2>&1
 fi
 if [ "$(git -C "$SRC" rev-parse HEAD)" != "$PIN" ]; then
-	git -C "$SRC" fetch --depth 1 origin "tag" "$DEPS_SDL_TAG" >>/tmp/alephone-sdl2-ppc-checkout.log 2>&1
-	git -C "$SRC" checkout --detach "$PIN" >>/tmp/alephone-sdl2-ppc-checkout.log 2>&1
+	git -C "$SRC" fetch --depth 1 origin "tag" "$DEPS_SDL_TAG" >>"$CLONE_LOG" 2>&1
+	git -C "$SRC" checkout --detach "$PIN" >>"$CLONE_LOG" 2>&1
 fi
 test "$(git -C "$SRC" rev-parse HEAD)" = "$PIN"
 

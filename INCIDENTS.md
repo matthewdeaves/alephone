@@ -1,6 +1,6 @@
 # Incidents
 
-Search by ticket or date; entries are newest first.
+Search by date; entries are newest first.
 Archive: `docs/archive/`.
 
 ## 2026-09-23 the second Lion mini: a smoke's `open -n` hung for 3.5 hours

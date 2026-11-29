@@ -13,14 +13,14 @@
 # GL tier this Mac gets. Claims the host through pick-bench-host.sh, starts each game via the shared launch-game.sh (build-host#147),
 # stops every run with a quit, then launch-game.sh --stop (TERM, never KILL).
 #
-# host-alias also accepts qemu-tiger3d (alephone#46): the QemuMac VM on the
+# host-alias also accepts the emulator host (fleet role vm, alephone#46): the QemuMac VM on the
 # workstation, an emulated G4 7400 + Radeon 9700 PRO on Tiger 10.4, reached
 # over the ssh alias of the same name -- the VM uses classic GL by default to avoid Tiger
 # driver software shader fallback. ALEPHONE_BENCH_FORCE_CLASSIC=0 opts out.
 # The shared picker boots the VM on claim. The emulator is slower and noisier
 # than real hardware and its fps follows workstation load, so pass a longer
 # seconds-per-run than the 40s default (the Quake ports' equivalent bench.sh
-# uses 300s for this host) and treat single qemu-tiger3d runs as informal
+# uses 300s for this host) and treat single VM runs as informal
 # unless corroborated on real hardware.
 #
 # -l/--replay-directory is passed with the launch (alephone#42): a game
@@ -85,7 +85,8 @@ host_sh() {
 launch_game() { "$REPO_ROOT/scripts/shared.sh" launch-game.sh "$@"; }
 
 CLASSIC_DEFAULT=0
-[ "$HOST" = qemu-tiger3d ] && CLASSIC_DEFAULT=1
+VM_HOSTS="$("$REPO_ROOT/scripts/shared.sh" fleet-hosts.sh --role vm)" || { echo "bench-fps.sh: fleet-hosts.sh --role vm failed" >&2; exit 1; }
+printf '%s\n' "$VM_HOSTS" | grep -qxF "$HOST" && CLASSIC_DEFAULT=1
 FORCE_CLASSIC="${ALEPHONE_BENCH_FORCE_CLASSIC:-$CLASSIC_DEFAULT}"
 
 RHOME="$(host_sh 'echo $HOME')"

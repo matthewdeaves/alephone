@@ -1,56 +1,13 @@
 #!/usr/bin/env bash
-# bench-adapter.sh -- alephone's port adapter for bench-evidence.sh
-# (build-host#104, old-mac-build-host/docs/bench-evidence.md). Port-owned:
-# never synced from old-mac-build-host, never edited from there.
+# bench-adapter.sh -- alephone's port adapter for bench-evidence.sh (docs/bench-evidence.md in old-mac-build-host).
+# Port-owned. Launch shape as bench-fps.sh: fullscreen, sound off, Marathon 2 L00 demo film, -l so a headless launch keeps focus.
+# Always invoke as: BENCH_ADAPTER="$REPO_ROOT/scripts/bench-adapter.sh" scripts/shared.sh bench-evidence.sh <host> <round> ...
 #
-# Reuses the same launch shape as bench-fps.sh (alephone#39/#42): fullscreen,
-# sound off, Marathon 2 L00 demo film, -l/--replay-directory so a headless
-# launch doesn't lose OS focus and freeze world ticks (alephone#42).
-#
-# Tunables (env, set by the caller before invoking bench-evidence.sh):
-#   ALEPHONE_BENCH_TARGET   fps target to request (ALEPHONE_FPS_TARGET), default 60
-#   ALEPHONE_BENCH_LOG_SECS ALEPHONE_FPS_LOG window seconds, default 2 (short,
-#                           so bench_liveness's two samples 3s apart straddle
-#                           at least one completed window)
-#   ALEPHONE_BENCH_SECS     how long bench_launch itself runs the game for
-#                           before returning, default 12
-#   ALEPHONE_BENCH_FILM     demo film basename under Marathon 2/Demos, default
-#                           L00 (light scene). alephone#45 heavy-scene protocol
-#                           (same film alephone#42 used) sets this to L05.
-#   ALEPHONE_BENCH_QUIT_GRACE  seconds bench_launch leaves the game running
-#                           after it returns, before asking it to quit -- must
-#                           outlast bench-evidence.sh's own post-return ssh
-#                           round trips (host info, hashing, frame capture)
-#                           plus its two 3s-apart liveness samples, or those
-#                           land on an already-quitting process. Default 20
-#                           (alephone#45: 6 raced this on a G5 iMac).
-#   ALEPHONE_BENCH_FORCE_CLASSIC  set to 1 to export ALEPHONE_FORCE_CLASSIC_GL=1
-#                           into the remote launch, forcing the classic
-#                           fixed-function renderer instead of the shader one
-#                           (screen.cpp's existing diagnostic override,
-#                           BUGFIXES.md alephone#16 -- not a code change, a
-#                           preference toggle for telling a slow *engine*
-#                           renderer path from a slow *emulator* GL path on a
-#                           new host). Default unset (shader, whichever the
-#                           GPU/driver would pick unforced). On qemu-tiger3d
-#                           defaults to 1, matching its installed VM profile.
-#                           Set 0 explicitly to reproduce the shader fault.
-#
-# qemu-tiger3d (alephone#46): the QemuMac VM host is just another ssh alias
-# to _ao_sh above -- the classic GL default is VM-specific. It is slower and
-# less consistent than real hardware (emulated G4 7400 + Radeon 9700 PRO,
-# Tiger 10.4, fps follows workstation load), so bump ALEPHONE_BENCH_SECS and
-# ALEPHONE_BENCH_QUIT_GRACE well above their defaults when targeting it, the
-# same way the Quake ports' bench.sh gives this host a 300s timeout instead
-# of their usual per-class values. Bring the VM up first with
-# `scripts/shared.sh qemu-vm.sh up`, or let the shared picker boot it on claim.
-#
-# alephone#43 (build-host#105 pin migration): bench-evidence.sh now runs from
-# old-mac-build-host's pinned-revision cache (~/.cache/retro-shared/<sha>/),
-# not from this repo's scripts/ next to this file, so its own
-# `$SELF_DIR/bench-adapter.sh` default can no longer find this file. Always
-# invoke it as:
-#   BENCH_ADAPTER="$REPO_ROOT/scripts/bench-adapter.sh" scripts/shared.sh bench-evidence.sh <host> <round> ...
+# Env: ALEPHONE_BENCH_TARGET (fps target, 60), ALEPHONE_BENCH_LOG_SECS (fps-log window, 2),
+#   ALEPHONE_BENCH_SECS (run length, 12), ALEPHONE_BENCH_FILM (demo film under Marathon 2/Demos, L00),
+#   ALEPHONE_BENCH_QUIT_GRACE (seconds the game outlives the run so evidence ssh calls see it live, 20),
+#   ALEPHONE_BENCH_FORCE_CLASSIC (1 = classic GL; default 1 on an emulator host, else unset).
+# An emulator host is slower and noisier: raise SECS and QUIT_GRACE (docs/VM-TIGER.md).
 
 # shellcheck disable=SC2034  # read by bench-evidence.sh after it sources this file
 PORT=alephone
@@ -82,22 +39,8 @@ _ao_sh() {
 	fi
 }
 
-# Blocks for the whole bench window itself (like quake3's safebench.sh), then
-# leaves the game running a further grace period so bench-evidence.sh's own
-# post-return work (host-info/hash ssh round trips, frame captures, then two
-# liveness pings 3s apart) samples a genuinely still-live, still-ticking
-# process, and schedules its own stop -- detached, on the remote side -- so
-# nothing leaks regardless of what the caller does next.
-#
-# alephone#45: the original 6s grace raced that post-return work on a G5 iMac
-# (a real Leopard PowerPC host, not a fast dev box) -- ssh round trips for
-# sysctl/sw_vers/hashing alone routinely ate 3-8s before the first liveness
-# sample, so the quit (or its AppleScript Apple-Event delivery pausing the
-# game's own focus) had often already fired by sampling time: measured as
-# both "liveness did not advance" (ticks frozen) and "frames byte-identical"
-# on the same runs, even though fps-log showed real, continuously-advancing
-# gameplay the whole time (confirmed with a 30s direct, unwrapped run).
-# 20s leaves comfortable headroom for that overhead on this class of host.
+# Runs the game for the whole bench window, then leaves it live for QUIT_GRACE (alephone#45: 6s raced
+# bench-evidence.sh's post-return ssh calls on a G5); launch-game.sh's watchdog stops it.
 bench_launch() {
 	local host="$1" round="$2" workdir="$3"
 	_ao_paths
@@ -106,8 +49,12 @@ bench_launch() {
 	local secs="${ALEPHONE_BENCH_SECS:-12}"
 	local quit_grace="${ALEPHONE_BENCH_QUIT_GRACE:-20}"
 	local force_classic=""
+	local launcher
+	launcher="$(dirname "${BASH_SOURCE[0]}")/shared.sh"
 	local classic_default=0
-	[ "$host" = qemu-tiger3d ] && classic_default=1
+	local vm_hosts
+	vm_hosts="$("$launcher" fleet-hosts.sh --role vm)" || { echo "bench-adapter.sh: fleet-hosts.sh --role vm failed" >&2; return 1; }
+	printf '%s\n' "$vm_hosts" | grep -qxF "$host" && classic_default=1
 	[ "${ALEPHONE_BENCH_FORCE_CLASSIC:-$classic_default}" = 1 ] && force_classic="ALEPHONE_FORCE_CLASSIC_GL=1 "
 
 	# build-host#147 / alephone#53: the game is started by the shared
@@ -118,8 +65,6 @@ bench_launch() {
 	local rhome; rhome="$(_ao_sh "$host" 'echo $HOME')"
 	local remote_dir="$rhome/oldmac/alephone/bench-evidence"
 	local remote_log="$remote_dir/game.log"
-	local launcher
-	launcher="$(dirname "${BASH_SOURCE[0]}")/shared.sh"
 
 	if ! _ao_sh "$host" "[ -x '$AO_EXEC' ] && [ -f '$AO_FILM' ]"; then
 		echo "BENCH FAIL: install or demo film missing" > "$workdir/log.txt"
@@ -137,7 +82,10 @@ EOL
 	else
 		exitc=$?
 	fi
-	_ao_sh "$host" "cat '$remote_log' 2>/dev/null" > "$workdir/log.txt" || true
+	if ! _ao_sh "$host" "cat '$remote_log'" > "$workdir/log.txt" 2>"$workdir/log-fetch.err"; then
+		echo "BENCH FAIL: could not read $remote_log on $host: $(cat "$workdir/log-fetch.err")" >> "$workdir/log.txt"
+		exitc=1
+	fi
 	[ -s "$workdir/launch-game.err" ] && cat "$workdir/launch-game.err" >> "$workdir/log.txt"
 
 	grep '^fps-log: [0-9]' "$workdir/log.txt" 2>/dev/null | sed 1d | awk '{print $2}' > "$workdir/stats.txt"
@@ -149,7 +97,7 @@ EOL
 	# bundle's port-out/) too when set, so the bundle carries a self-contained
 	# copy instead of port-out/ being empty for this adapter.
 	if [ -n "${BENCH_OUT_DIR:-}" ]; then
-		cp "$workdir/log.txt" "$BENCH_OUT_DIR/round-$round.log" 2>/dev/null || true
+		cp "$workdir/log.txt" "$BENCH_OUT_DIR/round-$round.log" || { echo "bench-adapter.sh: could not copy the log to $BENCH_OUT_DIR" >&2; exitc=1; }
 	fi
 
 	echo "EXIT=${exitc:-unknown}"

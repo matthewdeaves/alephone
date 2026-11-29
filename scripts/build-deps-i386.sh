@@ -2,7 +2,7 @@
 # build-deps-i386.sh - cross-compile the i386 slice's dependencies (alephone#30)
 # Target: i686-apple-darwin8, sysroot: MacOSX10.4u.sdk, floor 10.4
 # Toolchain: ~/oldmac/gcc14-i686 on the i386 cross builder (old-mac-build-host#85); the
-#            only host that has it: set ALEPHONE_I386_BUILD_HOSTS to it.
+#            i386-cross hosts only (ALEPHONE_I386_BUILD_HOSTS overrides).
 # Output prefix: ~/oldmac/alephone/i386-deps
 #
 # Same recipe as build-deps-ppc.sh, step for step (no cmake: openal-soft is

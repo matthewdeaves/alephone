@@ -36,7 +36,7 @@ skipped=0
 if stamp="$("$ROOT/scripts/shared.sh" --resolve source-stamp.sh 2>/dev/null)" && [ -f "$stamp" ]; then
 # shellcheck source=/dev/null # fetched at the pinned shared-vN
 . "$stamp"
-# shellcheck disable=SC1091
+# shellcheck disable=SC1091 # path is relative to $ROOT, which shellcheck cannot follow
 . "$ROOT/scripts/source-stamp-excludes.sh"
 flags="$(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES")"
 for e in .git build/ data/Scenarios alephone-ppc; do
@@ -78,24 +78,21 @@ if shr nope.sh >/dev/null 2>&1; then bad "shared.sh refuses a script absent at t
 if shr ../hello.sh >/dev/null 2>&1; then bad "shared.sh refuses a path"; else ok "shared.sh refuses a path"; fi
 if OLDMAC_BUILDHOST_REPO="$TMP/none" "$SR/scripts/shared.sh" hello.sh >/dev/null 2>&1; then bad "shared.sh refuses a missing checkout"; else ok "shared.sh refuses a missing checkout"; fi
 
-# check-ppc-symbols.sh: argument handling, all before any ssh.
-if out="$(ARCH=sparc "$ROOT/scripts/check-ppc-symbols.sh" 2>&1)"; then bad "check-ppc-symbols rejects a bad ARCH"; else case "$out" in *"ARCH must be"*) ok "check-ppc-symbols rejects a bad ARCH" ;; *) bad "check-ppc-symbols bad ARCH: $out" ;; esac; fi
-if out="$("$ROOT/scripts/check-ppc-symbols.sh" "$TMP/missing" 2>&1)"; then bad "check-ppc-symbols rejects a missing binary"; else case "$out" in *"not found"*) ok "check-ppc-symbols rejects a missing binary" ;; *) bad "check-ppc-symbols missing binary: $out" ;; esac; fi
-if out="$(env -u ALEPHONE_I386_BUILD_HOSTS ARCH=i386 "$ROOT/scripts/check-ppc-symbols.sh" 2>&1)"; then bad "check-ppc-symbols i386 needs a host"; else case "$out" in *ALEPHONE_I386_BUILD_HOSTS*) ok "check-ppc-symbols i386 needs a host" ;; *) bad "check-ppc-symbols i386 host: $out" ;; esac; fi
-
-# i386 and x86_64 recipes refuse to guess a host (they stop before ssh).
-for sc in build-deps-i386.sh build-sdl2-i386.sh build-deps-intel.sh; do
-	if out="$(env -u BUILD_HOST -u ALEPHONE_I386_BUILD_HOSTS -u ALEPHONE_SDL_I386_BUILD_HOST "$ROOT/scripts/$sc" 2>&1)"; then bad "$sc needs a host"; else case "$out" in *ALEPHONE_*|*BUILD_HOST*) ok "$sc needs a host" ;; *) bad "$sc host message: $out" ;; esac; fi
-done
+# check-sdk-symbols.sh: argument handling, all before any ssh.
+if out="$(ARCH=sparc "$ROOT/scripts/check-sdk-symbols.sh" 2>&1)"; then bad "check-sdk-symbols rejects a bad ARCH"; else case "$out" in *"ARCH must be"*) ok "check-sdk-symbols rejects a bad ARCH" ;; *) bad "check-sdk-symbols bad ARCH: $out" ;; esac; fi
+if out="$("$ROOT/scripts/check-sdk-symbols.sh" "$TMP/missing" 2>&1)"; then bad "check-sdk-symbols rejects a missing binary"; else case "$out" in *"not found"*) ok "check-sdk-symbols rejects a missing binary" ;; *) bad "check-sdk-symbols missing binary: $out" ;; esac; fi
 
 # lib-fleet.sh: claim, release, release failure is reported. A fake shared.sh stands in for the picker.
 LR="$TMP/lib-repo"; mkdir -p "$LR/scripts"
 cp "$ROOT/scripts/lib-fleet.sh" "$LR/scripts/lib-fleet.sh"
 cat > "$LR/scripts/shared.sh" <<'FAKE'
 #!/bin/sh
-case "$2" in
-	--acquire) echo "fakehost${BUILD_HOSTS:+-$BUILD_HOSTS}" ;;
-	--release) echo "$3" >> "$FAKE_RELEASED"; [ -z "${FAKE_RELEASE_FAIL:-}" ] ;;
+case "$1" in
+	fleet-hosts.sh) printf '%s' "${FAKE_FLEET:-}" ;;
+	*) case "$2" in
+		--acquire) echo "fakehost${BUILD_HOSTS:+-$BUILD_HOSTS}" ;;
+		--release) echo "$3" >> "$FAKE_RELEASED"; [ -z "${FAKE_RELEASE_FAIL:-}" ] ;;
+	esac ;;
 esac
 FAKE
 chmod +x "$LR/scripts/shared.sh"
@@ -113,8 +110,60 @@ eq "lib-fleet releases the claim on exit" "$(cat "$TMP/released")" "fakehost"
 : > "$TMP/released"
 eq "lib-fleet leaves a caller's claim alone" "$(BUILD_HOST=mine FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR")" "host=mine"
 eq "lib-fleet does not release a caller's claim" "$(cat "$TMP/released")" ""
-eq "lib-fleet i386 uses ALEPHONE_I386_BUILD_HOSTS" "$(ALEPHONE_I386_BUILD_HOSTS=hx FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" i386 | tail -1)" "host=fakehost-hx"
-if out="$(env -u ALEPHONE_I386_BUILD_HOSTS FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" i386 2>&1)"; then bad "lib-fleet i386 refuses no host"; else ok "lib-fleet i386 refuses no host"; fi
+eq "lib-fleet i386 asks the fleet table" "$(FAKE_FLEET=$'ha\nhb\n' FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" i386 | tail -1)" "host=fakehost-ha hb "
+eq "lib-fleet i386 env overrides the table" "$(ALEPHONE_I386_BUILD_HOSTS=hx FAKE_FLEET=ha FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" i386 | tail -1)" "host=fakehost-hx"
+if out="$(env -u ALEPHONE_I386_BUILD_HOSTS FAKE_FLEET='' FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" i386 2>&1)"; then bad "lib-fleet i386 refuses no host"; else case "$out" in *"no i386-cross host"*) ok "lib-fleet i386 refuses no host" ;; *) bad "lib-fleet i386 refuses no host: $out" ;; esac; fi
+
+# Sandbox repo: the real scripts, a fake shared.sh (picker + fleet table) and a fake ssh/scp/rsync that
+# record what they were asked and fail, so nothing reaches a host.
+SB="$TMP/sb"; mkdir -p "$SB/scripts" "$SB/bin"
+cp "$ROOT"/scripts/*.sh "$SB/scripts/"; cp "$LR/scripts/shared.sh" "$SB/scripts/shared.sh"
+for t in ssh scp rsync; do printf '#!/bin/sh\necho "%s $*" >> "$FAKE_NET"\nexit 1\n' "$t" > "$SB/bin/$t"; chmod +x "$SB/bin/$t"; done
+sbx() { env -u BUILD_HOST -u ALEPHONE_I386_BUILD_HOSTS -u ALEPHONE_SDL_I386_BUILD_HOST PATH="$SB/bin:$PATH" FAKE_NET="$TMP/net" FAKE_RELEASED="$TMP/released" "$@"; }
+for sc in build-deps-i386.sh build-sdl2-i386.sh; do
+	if out="$(FAKE_FLEET='' sbx "$SB/scripts/$sc" 2>&1)"; then bad "$sc needs an i386-cross host"; else case "$out" in *"no i386-cross host"*) ok "$sc needs an i386-cross host" ;; *) bad "$sc host message: $out" ;; esac; fi
+done
+if out="$(FAKE_FLEET='' ARCH=i386 sbx "$SB/scripts/check-sdk-symbols.sh" "$ROOT/tests/Info.plist" 2>&1)"; then bad "check-sdk-symbols i386 needs a host"; else case "$out" in *"no i386-cross host"*) ok "check-sdk-symbols i386 needs a host" ;; *) bad "check-sdk-symbols i386 host: $out" ;; esac; fi
+# build-deps-intel claims its host and releases it, even when the first ssh step fails.
+: > "$TMP/released"; : > "$TMP/net"
+if sbx "$SB/scripts/build-deps-intel.sh" >/dev/null 2>&1; then bad "build-deps-intel fixture run fails at scp"; else ok "build-deps-intel fixture run fails at scp"; fi
+eq "build-deps-intel claims and releases its host" "$(cat "$TMP/released")" "fakehost"
+case "$(cat "$TMP/net")" in "scp "*fakehost:*) ok "build-deps-intel targets the claimed host" ;; *) bad "build-deps-intel targets the claimed host: $(cat "$TMP/net")" ;; esac
+
+# package-dmg.sh: input validation stops it before any staging or Mac tool.
+if out="$(ALEPHONE_MARATHON_DATA="$TMP/missing" "$ROOT/scripts/package-dmg.sh" 2>&1)"; then bad "package-dmg rejects a missing scenario"; else case "$out" in *"scenario directory missing"*) ok "package-dmg rejects a missing scenario" ;; *) bad "package-dmg missing scenario: $out" ;; esac; fi
+mkdir -p "$TMP/sc/m1" "$TMP/sc/m2" "$TMP/sc/inf"; : > "$TMP/sc/m1/Map.scen"; : > "$TMP/sc/m2/Map.sceA"; : > "$TMP/sc/inf/Map.sceA"
+if out="$(ALEPHONE_MARATHON_DATA="$TMP/sc/m1" ALEPHONE_MARATHON_2_DATA="$TMP/sc/m2" ALEPHONE_MARATHON_INFINITY_DATA="$TMP/sc/inf" ALEPHONE_BINARY="$TMP/nobin" "$ROOT/scripts/package-dmg.sh" 2>&1)"; then bad "package-dmg rejects a missing binary"; else case "$out" in *"no binary found"*) ok "package-dmg rejects a missing binary" ;; *) bad "package-dmg missing binary: $out" ;; esac; fi
+
+# bench-adapter.sh: bench_launch on a fake ssh. A vm-role host defaults to classic GL; a log that cannot be read fails the round.
+cp "$ROOT/scripts/bench-adapter.sh" "$SB/scripts/"
+cat > "$SB/bin/ssh" <<'FSSH'
+#!/bin/sh
+for a; do cmd="$a"; done
+echo "$cmd" >> "$FAKE_NET"
+case "$cmd" in
+	*"cat > "*) cat > "$FAKE_LAUNCH" ;;
+	"cat '"*) if [ -n "${FAKE_LOGFAIL:-}" ]; then echo "no such file" >&2; exit 1; fi; echo "fps-log: 1 2 3" ;;
+esac
+exit 0
+FSSH
+cat > "$SB/scripts/shared.sh" <<'FSH'
+#!/bin/sh
+case "$1" in
+	fleet-hosts.sh) echo vmhost ;;
+	launch-game.sh) echo "PID 123" ;;
+esac
+FSH
+chmod +x "$SB/bin/ssh" "$SB/scripts/shared.sh"
+bl() { ( . "$SB/scripts/bench-adapter.sh"; mkdir -p "$TMP/wd"; : > "$TMP/net"; bench_launch "$1" 1 "$TMP/wd" ) ; }
+out="$(sbx FAKE_LAUNCH="$TMP/launch" ALEPHONE_BENCH_SECS=0 bash -c "$(declare -f bl); SB='$SB'; TMP='$TMP'; bl vmhost" 2>&1)"
+case "$out" in *EXIT=0*) ok "bench-adapter launches on a vm host" ;; *) bad "bench-adapter launch: $out" ;; esac
+case "$(cat "$TMP/launch")" in *ALEPHONE_FORCE_CLASSIC_GL=1*) ok "bench-adapter defaults a vm host to classic GL" ;; *) bad "bench-adapter vm classic default" ;; esac
+sbx FAKE_LAUNCH="$TMP/launch" ALEPHONE_BENCH_SECS=0 bash -c "$(declare -f bl); SB='$SB'; TMP='$TMP'; bl realhost" >/dev/null 2>&1
+case "$(cat "$TMP/launch")" in *CLASSIC*) bad "bench-adapter leaves a real host on the shader renderer" ;; *) ok "bench-adapter leaves a real host on the shader renderer" ;; esac
+out="$(sbx FAKE_LOGFAIL=1 FAKE_LAUNCH="$TMP/launch" ALEPHONE_BENCH_SECS=0 bash -c "$(declare -f bl); SB='$SB'; TMP='$TMP'; bl realhost" 2>&1)"
+case "$out" in *EXIT=1*) ok "bench-adapter fails the round when the log is unreadable" ;; *) bad "bench-adapter unreadable log: $out" ;; esac
+case "$(cat "$TMP/wd/log.txt")" in *"BENCH FAIL: could not read"*) ok "bench-adapter records the unreadable log" ;; *) bad "bench-adapter log note" ;; esac
 out="$(FAKE_RELEASE_FAIL=1 FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" 2>&1 >/dev/null)"
 case "$out" in *"FAILED to release"*) ok "lib-fleet reports a failed release" ;; *) bad "lib-fleet reports a failed release: $out" ;; esac
 

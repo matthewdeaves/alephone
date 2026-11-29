@@ -15,9 +15,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO_ROOT/scripts/source-stamp-excludes.sh"
 
 if [ "$TARGET" = "ppc" ] || [ "$TARGET" = "x86_64" ] || [ "$TARGET" = "i386" ]; then
-	# #30: the i386 cross-compiler (old-mac-build-host#85) exists on one host
-	# only, so i386 picks from ALEPHONE_I386_BUILD_HOSTS whatever BUILD_HOSTS
-	# a caller set for the other slices.
+	# i386 picks from the i386-cross hosts whatever BUILD_HOSTS a caller set.
 	[ "$TARGET" = "i386" ] && fleet_require_i386_hosts
 	# i386's SDL leg takes and drops its own claims first, so this run never
 	# holds one claim while waiting for another (fleet rule 4a1e530). A no-op
@@ -25,7 +23,6 @@ if [ "$TARGET" = "ppc" ] || [ "$TARGET" = "x86_64" ] || [ "$TARGET" = "i386" ]; 
 	[ "$TARGET" = "i386" ] && [ -z "${BUILD_HOST:-}" ] && "$REPO_ROOT/scripts/build-sdl2-i386.sh"
 	fleet_acquire_build_host "alephone build.sh $TARGET"
 	trap fleet_release_claim EXIT
-	BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
 fi
 
 mkdir -p "$REPO_ROOT/build"

@@ -84,30 +84,8 @@ echo "  Engine Binary: $BIN_SRC"
 echo "  Version:       $VERSION"
 echo "================================================================"
 
-create_app_bundle() {
-	local GAME_NAME="$1"
-	local APP_DIR="$2"
-	local ICON_SRC="$3"
-	local PLIST_SRC="$4"
-
-	mkdir -p "$APP_DIR/Contents/MacOS"
-	mkdir -p "$APP_DIR/Contents/Resources"
-
-	# Info.plist parsing for executable name
-	local EXEC_NAME="$GAME_NAME"
-	if [ -f "$PLIST_SRC" ]; then
-		# Extract CFBundleExecutable using sed
-		EXEC_NAME=$(sed -n '/<key>CFBundleExecutable<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$PLIST_SRC")
-	fi
-
-	# Binary
-	cp "$BIN_SRC" "$APP_DIR/Contents/MacOS/$EXEC_NAME"
-	chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
-
-	# PkgInfo
-	echo -n "APPL????" > "$APP_DIR/Contents/PkgInfo"
-
-	# Info.plist
+bundle_plist() {
+	local GAME_NAME="$1" APP_DIR="$2" PLIST_SRC="$3"
 	if [ -f "$PLIST_SRC" ]; then
 		# Patch LSMinimumSystemVersion for Panther/Tiger; replace Xcode placeholders that break Gatekeeper
 		sed -e '/<key>LSMinimumSystemVersion<\/key>/{n;s/<string>.*<\/string>/<string>10.3.9<\/string>/;}' \
@@ -141,7 +119,10 @@ create_app_bundle() {
 </plist>
 EOF
 	fi
+}
 
+bundle_resources() {
+	local APP_DIR="$1" ICON_SRC="$2"
 	# Icon. Copy under its OWN filename, not "${GAME_NAME}.icns" -- those
 	# coincided for Marathon1/2/3 (Marathon.icns, "Marathon 2.icns", ...)
 	# but not for AlephOne/AlephOne.icns (no space) once GAME_NAME became
@@ -196,7 +177,10 @@ EOF
 		echo "  launch off this build host. Run scripts/build.sh x86_64 and/or" >&2
 		echo "  scripts/build-arm64.sh first." >&2
 	fi
+}
 
+sign_bundle() {
+	local GAME_NAME="$1" APP_DIR="$2" EXEC_NAME="$3"
 	# Strip any quarantine attribute that hitched a ride on a source asset
 	# (icons, data files) before we sign — codesign rejects a quarantined tree.
 	# Canonical primitive (old-mac-build-host#34), pinned via shared.sh.
@@ -275,6 +259,34 @@ EOF
 		echo "WARNING: ad-hoc codesign failed for $APP_DIR, see /tmp/codesign-${GAME_NAME// /_}.log" >&2
 		cat "/tmp/codesign-${GAME_NAME// /_}.log" >&2
 	fi
+}
+
+create_app_bundle() {
+	local GAME_NAME="$1"
+	local APP_DIR="$2"
+	local ICON_SRC="$3"
+	local PLIST_SRC="$4"
+
+	mkdir -p "$APP_DIR/Contents/MacOS"
+	mkdir -p "$APP_DIR/Contents/Resources"
+
+	# Info.plist parsing for executable name
+	local EXEC_NAME="$GAME_NAME"
+	if [ -f "$PLIST_SRC" ]; then
+		# Extract CFBundleExecutable using sed
+		EXEC_NAME=$(sed -n '/<key>CFBundleExecutable<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$PLIST_SRC")
+	fi
+
+	# Binary
+	cp "$BIN_SRC" "$APP_DIR/Contents/MacOS/$EXEC_NAME"
+	chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
+
+	# PkgInfo
+	echo -n "APPL????" > "$APP_DIR/Contents/PkgInfo"
+
+	bundle_plist "$GAME_NAME" "$APP_DIR" "$PLIST_SRC"
+	bundle_resources "$APP_DIR" "$ICON_SRC"
+	sign_bundle "$GAME_NAME" "$APP_DIR" "$EXEC_NAME"
 }
 
 # alephone#13: one app, not three. The engine's own built-in ScenarioChooser
@@ -368,12 +380,7 @@ cat > "$STAGE_DIR/Aleph One/Fix Launch Problems.command" << 'FIXEOF'
 # "Aleph One" folder (next to Aleph One.app), not beside it, so a
 # single-folder drag always brings it along -- see package-dmg.sh for why.
 #
-# User request 2026-09-03: don't just silently no-op the xattr/lsregister
-# steps on a Mac that never had this problem in the first place -- Gatekeeper
-# and the download-quarantine flag this fixes don't exist before OS X 10.7
-# Lion, which covers every real PPC target this port ships (10.3.9-10.5) plus
-# Snow Leopard Intel machines. Check the OS up front and say so explicitly
-# instead of running through motions that happen to do nothing.
+# Gatekeeper and download quarantine do not exist before 10.7, so on older Macs say so and stop.
 set -eu
 cd "$(dirname "$0")"
 

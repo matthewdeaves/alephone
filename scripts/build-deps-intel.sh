@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # build-deps-intel.sh - Build 6 Aleph One dependencies for x86_64 Intel Mac on the x86_64 builder
 # Target: x86_64 Intel (Mac OS X 10.6+)
-# This is the documented recipe for the x86_64 deps prefix that build.sh links
-# against (see build.sh's x86_64 branch); build.sh does not run it, so run it by hand.
-# usage: BUILD_HOST=<x86_64 builder> scripts/build-deps-intel.sh
+# Builds the x86_64 deps prefix that build.sh links against, once per host.
+# usage: scripts/build-deps-intel.sh   (BUILD_HOST set: the caller holds its claim)
 # Toolchain: GCC 7.5.0 (~/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host/bin, or the legacy ~/gcc14-ppc-build)
 
 set -euo pipefail
@@ -12,8 +11,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib-fleet.sh
 . "$REPO_ROOT/scripts/lib-fleet.sh"
 
-BUILD_HOST="${BUILD_HOST:?usage: BUILD_HOST=<x86_64 builder> $0 (the builder name is in the build-host docs)}"
-BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
+fleet_acquire_build_host "alephone build-deps-intel"
+trap fleet_release_claim EXIT
 echo "[deps-intel] building x86_64 Intel dependencies on $BUILD_HOST..."
 
 scp $SSH_OPTS -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \

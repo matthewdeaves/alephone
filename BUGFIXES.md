@@ -13,7 +13,7 @@ Regenerate the list (nm -m snapshot; see its header) when the flags, toolchain o
 ## alephone#47 Radeon 9700 (R300): shader renderer 0.1 fps, now auto-picks classic GL
 Symptom: 0.1 fps on qemu-tiger3d (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
 Fix: screen.cpp known_bad_shader_gpu GL_RENDERER match (alephone#16) adds "Radeon 9700". package-dmg.sh: guard `cat` of absent lipo log.
-Verified qemu-tiger3d, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-ppc-symbols.sh PASS (530 strong, 0 weak).
+Verified qemu-tiger3d, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-sdk-symbols.sh PASS (530 strong, 0 weak).
 Real G5 iMac (Leopard 10.5.8, reports "Radeon 9600"): classic picked unforced, 30.3/59.9/59.8 fps, no regression.
 Caveat: the literal "Radeon 9700" match is VM-evidence-only; no real 9700/9800/X300-X600 card was available.
 

@@ -9,7 +9,7 @@ Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Ma
 - Audit PPC undefined symbols against 10.3.9 before launch; one newer symbol makes dyld abort on a G3 (see PORTING-PPC.md).
 - Treat `std::locale` facet calls as PPC crash suspects (see docs/ppc-lessons.md).
 - Client tags use `vX.Y.Z`; server tags use `server-vX.Y.Z`; delete old releases without `--cleanup-tag` (see docs/RELEASE.md, BUGFIXES #9).
-- qemu-tiger3d: one claim via `pick-bench-host.sh --run`, deploy, smoke, bench and screendump inside it (see docs/VM-TIGER.md).
+- QEMU VM (`scripts/shared.sh fleet-hosts.sh --role vm`): one claim via `pick-bench-host.sh --run`, deploy, smoke, bench and screendump inside it (see docs/VM-TIGER.md).
 
 ## Where to look
 - Docs → `docs/README.md`

@@ -1,6 +1,6 @@
 # Tiger VM renderer profile
 
-On qemu-tiger3d, use the existing classic OpenGL renderer. The September 27,
+On the QEMU VM host, use the existing classic OpenGL renderer. The September 27,
 2026 comparison found approximately 0.1 fps with GLSL on both cold and warm
 runs. A guest `sample` placed the work in Apple's `gldFPEmulateScanline` and
 `PPEmulatorRun`. Metal shader caching did not remove this driver fallback.
@@ -26,5 +26,5 @@ No game binary or real-hardware renderer defaults changed for this profile.
 
 ## One-claim iteration
 
-Run `scripts/shared.sh pick-bench-host.sh --run qemu-tiger3d "<label>" -- <script>` with a driver that performs `deploy-dmg.sh`, `smoke-dmg.sh`, `bench-evidence.sh` and `qemu-vm.sh screendump <png>` through `scripts/shared.sh`.
+Run `scripts/shared.sh pick-bench-host.sh --run "$(scripts/shared.sh fleet-hosts.sh --role vm)" "<label>" -- <script>` with a driver that performs `deploy-dmg.sh`, `smoke-dmg.sh`, `bench-evidence.sh` and `qemu-vm.sh screendump <png>` through `scripts/shared.sh`.
 Set `BENCH_ARTEFACT=<staged binary>` and `BENCH_ADAPTER=scripts/bench-adapter.sh` for evidence. Stage the artifact locally before the run; it must be the binary being measured. Shared VM procedure: `../old-mac-build-host/docs/qemu-vm.md`.

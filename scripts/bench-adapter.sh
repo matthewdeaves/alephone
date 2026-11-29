@@ -23,7 +23,7 @@
 #                           round trips (host info, hashing, frame capture)
 #                           plus its two 3s-apart liveness samples, or those
 #                           land on an already-quitting process. Default 20
-#                           (alephone#45: 6 raced this on imac-g5).
+#                           (alephone#45: 6 raced this on a G5 iMac).
 #   ALEPHONE_BENCH_FORCE_CLASSIC  set to 1 to export ALEPHONE_FORCE_CLASSIC_GL=1
 #                           into the remote launch, forcing the classic
 #                           fixed-function renderer instead of the shader one
@@ -89,7 +89,7 @@ _ao_sh() {
 # process, and schedules its own stop -- detached, on the remote side -- so
 # nothing leaks regardless of what the caller does next.
 #
-# alephone#45: the original 6s grace raced that post-return work on imac-g5
+# alephone#45: the original 6s grace raced that post-return work on a G5 iMac
 # (a real Leopard PowerPC host, not a fast dev box) -- ssh round trips for
 # sysctl/sw_vers/hashing alone routinely ate 3-8s before the first liveness
 # sample, so the quit (or its AppleScript Apple-Event delivery pausing the

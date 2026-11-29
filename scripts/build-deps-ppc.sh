@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
 # build-deps-ppc.sh - Stage and cross-compile PPC dependencies on the PPC builder
 # Target: powerpc-apple-darwin8, sysroot: MacOSX10.3.9.sdk
-# Toolchain: /Users/mini/gcc14-ppc
-# Output prefix: /Users/mini/oldmac/alephone/ppc-deps
+# Toolchain: ~/gcc14-ppc
+# Output prefix: ~/oldmac/alephone/ppc-deps
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 
-# Claim build host
-BUILD_HOST_CLAIMED=0
-if [ -z "${BUILD_HOST:-}" ]; then
-	export BENCH_LOCK_CLAIM="${BENCH_LOCK_CLAIM:-$$.$(date +%s).${RANDOM:-0}}"
-	BUILD_HOST="$(BUILD_LOCK_WAIT="${BUILD_LOCK_WAIT:-900}" \
-		"$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --acquire "alephone build-deps-ppc")" || {
-		echo "build-deps-ppc.sh: no free Intel build host; see scripts/shared.sh pick-build-host.sh --status" >&2
-		exit 1
-	}
-	BUILD_HOST_CLAIMED=1
-	echo "[deps-ppc] claimed build host: $BUILD_HOST"
-fi
-trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
+fleet_acquire_build_host "alephone build-deps-ppc"
+trap fleet_release_claim EXIT
 BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
 
 BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/build-sdl2-ppc.sh"
@@ -39,8 +29,8 @@ set -euo pipefail
 SRC=~/oldmac/alephone/deps-src
 BUILD=~/oldmac/alephone/deps-build
 PREFIX=~/oldmac/alephone/ppc-deps
-TOOLCHAIN=/Users/mini/gcc14-ppc
-# Host-conditional SDK path (old-mac-build-host#47): imac-2019 runs a sealed
+TOOLCHAIN="$HOME/gcc14-ppc"
+# Host-conditional SDK path (old-mac-build-host#47): a modern Intel Mac runs a sealed
 # system volume (csrutil enabled) -- /Developer can never exist there, real
 # SDKs live at ~/SDKs instead. Detect by existence, not hostname, so this
 # runs correctly inside the quoted heredoc without plumbing $BUILD_HOST
@@ -56,7 +46,7 @@ else
 fi
 JOBS=2
 
-SDL_PREFIX=/Users/mini/oldmac/alephone/sdl2-ppc-tiger103
+SDL_PREFIX="$HOME/oldmac/alephone/sdl2-ppc-tiger103"
 # No fallback to the shared ~/oldmac/sdl2-ppc-* prefixes: they lack this
 # port's G3/Panther patches (#36). An `a && b` list does not trip set -e when
 # `a` fails, so check explicitly.
@@ -66,13 +56,13 @@ if [ ! -x "$SDL_PREFIX/bin/sdl2-config" ] || [ ! -f "$SDL_PREFIX/lib/libSDL2.a" 
 fi
 
 TAR=tar
-[ -x /Users/mini/local/bin/gtar ] && TAR=/Users/mini/local/bin/gtar
+[ -x "$HOME/local/bin/gtar" ] && TAR="$HOME/local/bin/gtar"
 
 export CC="$TOOLCHAIN/bin/powerpc-apple-darwin8-gcc"
 export CXX="$TOOLCHAIN/bin/powerpc-apple-darwin8-g++"
 export AR="$TOOLCHAIN/bin/powerpc-apple-darwin8-ar"
 export RANLIB="$TOOLCHAIN/bin/powerpc-apple-darwin8-ranlib"
-export PATH="/Users/mini/local/bin:$TOOLCHAIN/bin:$PATH"
+export PATH="$HOME/local/bin:$TOOLCHAIN/bin:$PATH"
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$SDL_PREFIX/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.3 -isysroot $SDK -include stddef.h"
@@ -365,8 +355,7 @@ EOFTP
     $RANLIB "$PREFIX/lib/libopenal.a"
     
     # pkgconfig file for openal
-    cat > "$PREFIX/lib/pkgconfig/openal.pc" << 'EOFPC'
-prefix=/Users/mini/oldmac/alephone/ppc-deps
+    { echo "prefix=$PREFIX"; cat << 'EOFPC'
 exec_prefix=${prefix}
 libdir=${exec_prefix}/lib
 includedir=${prefix}/include
@@ -377,6 +366,7 @@ Version: 1.23.1
 Libs: -L${libdir} -lopenal
 Cflags: -I${includedir} -I${includedir}/AL
 EOFPC
+    } > "$PREFIX/lib/pkgconfig/openal.pc"
     echo "  openal-soft installed"
 fi
 

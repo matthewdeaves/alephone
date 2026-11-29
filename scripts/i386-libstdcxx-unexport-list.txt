@@ -2,7 +2,7 @@
 # Same purpose as ppc-libstdcxx-unexport-list.txt (read its header first):
 # keep dyld from coalescing this binary's static GCC 14 libstdc++ with the
 # system /usr/lib/libstdc++.6.dylib that 10.6+ frameworks load. With only
-# the ppc list, a Lion (mini-intel) DYLD_PRINT_BINDINGS trace still showed
+# the ppc list, a Lion mini DYLD_PRINT_BINDINGS trace still showed
 # 18 of our lazy pointers (std::istream::operator>>, istream::get,
 # std::string::_Rep::_S_create) bound INTO the system dylib and 17 weak
 # binds of its typeinfo names onto ours. So this list is the ppc list plus

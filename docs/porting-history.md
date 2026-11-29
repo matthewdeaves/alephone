@@ -213,12 +213,12 @@ Compile out, confirmed zero-cost:
       made to *work* on 10.5 (IOHIDManager) is a separate, later question — the game
       runs either way.
 - [x] ~~**THE remaining blocker: a C++17 compiler for PPC.**~~ **RESOLVED 2026-08-25.**
-      Built and verified on `mini-intel` (`old-mac-build-host#25`): GCC 14.2.0 cross-compiler
-      targeting `powerpc-apple-darwin8`, prefix `/Users/mini/gcc14-ppc`, using intermediate
+      Built and verified on the PPC builder (`old-mac-build-host#25`): GCC 14.2.0 cross-compiler
+      targeting `powerpc-apple-darwin8`, prefix ~/gcc14-ppc, using intermediate
       native GCC 7.5.0 and `cctools-port` (`ld64-253.9`). Target `libgcc` and `libstdc++-v3`
       built cleanly against the 10.3.9 SDK. Hardware-verified: test C and C++ binaries
       compiled with `-mmacosx-version-min=10.3 -isysroot /Developer/SDKs/MacOSX10.3.9.sdk`,
-      executed successfully on `mini-g4` (PowerPC Tiger 10.4.11), and 100% of undefined
+      executed successfully on a G4 mini (PowerPC Tiger 10.4.11), and 100% of undefined
       symbols verified via `nm -u` against `/Developer/SDKs/MacOSX10.3.9.sdk/usr/lib/libSystem.B.dylib`.
 - [ ] QEMU (`qemu-system-ppc`, Mac99) as a fast test target vs real G3/G4/G5?
 - [x] ~~Big-endian bit-rot survey~~ **DONE 2026-08-23 for post-2015 additions — no

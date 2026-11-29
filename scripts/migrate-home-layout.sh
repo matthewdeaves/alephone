@@ -12,7 +12,7 @@
 # moves itself on its next build.
 #
 # Only the .pc/.la files in the deps prefixes embed the old absolute path
-# (measured on imac-2019: no binary or static archive does), so a move plus a
+# (measured on a modern Intel Mac: no binary or static archive does), so a move plus a
 # path rewrite in those files is the whole migration, not a deps rebuild.
 # A dir that already exists at the new location is never overwritten; the
 # legacy copy is left in place and reported.
@@ -20,8 +20,9 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 
-BUILD_HOST_CLAIMED=0
 if [ -z "${BUILD_HOST:-}" ]; then
 	host="${1:?usage: $0 HOST (or set BUILD_HOST when already holding its lock)}"
 	export BENCH_LOCK_CLAIM="${BENCH_LOCK_CLAIM:-$$.$(date +%s).${RANDOM:-0}}"
@@ -32,7 +33,7 @@ if [ -z "${BUILD_HOST:-}" ]; then
 	}
 	BUILD_HOST_CLAIMED=1
 fi
-trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
+trap fleet_release_claim EXIT
 
 ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_MIGRATE'
 set -euo pipefail

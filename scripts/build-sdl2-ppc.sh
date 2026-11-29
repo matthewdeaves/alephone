@@ -3,7 +3,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 # alephone#22/#37, old-mac-build-host#81: source of truth for the Panther/G3
 # SDL2 2.0.3 tree moved from this repo's own local patch files to deps'
 # consolidated fork (matthewdeaves/SDL, per retro-agents/briefs/deps.md).
@@ -21,21 +22,10 @@ SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterv
 DEPS_SDL_REPO="https://github.com/matthewdeaves/SDL.git"
 DEPS_SDL_TAG="retro/panther-ppc-sdl1-fix-v2"
 PIN=1b299830ce15b9d4e8bf7bee3c14436ed5376506
-BUILD_HOST_CLAIMED=0
-
-if [ -z "${BUILD_HOST:-}" ]; then
-	# Without an exported claim, the EXIT-trap release falls back to identity
-	# matching and can drop another alephone session's claim (build-host#7).
-	export BENCH_LOCK_CLAIM="${BENCH_LOCK_CLAIM:-alephone.sdl2ppc.$$.$(date +%s)}"
-	BUILD_HOST="$(BUILD_LOCK_WAIT="${BUILD_LOCK_WAIT:-900}" \
-		"$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --acquire "alephone SDL2 PPC")" || {
-		echo "build-sdl2-ppc.sh: no free Intel build host" >&2
-		exit 1
-	}
-	BUILD_HOST_CLAIMED=1
-	echo "[sdl2-ppc] claimed build host: $BUILD_HOST"
-fi
-trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
+# Without an exported claim, the release falls back to identity matching and can
+# drop another alephone session's claim (build-host#7): fleet_acquire_build_host exports one.
+fleet_acquire_build_host "alephone SDL2 PPC"
+trap fleet_release_claim EXIT
 
 ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' -- "$PIN" "$DEPS_SDL_REPO" "$DEPS_SDL_TAG" <<'REMOTE_BUILD'
 set -euo pipefail
@@ -55,8 +45,8 @@ EXPECTED="SDL2 2.0.3 pin=$PIN (matthewdeaves/SDL@$DEPS_SDL_TAG) target=powerpc-a
 OBJC="$HOME/gcc14-ppc-objc/bin/powerpc-apple-darwin8-gcc"
 GCCBASE="$HOME/gcc14-ppc-objc/lib/gcc/powerpc-apple-darwin8/14.2.0"
 # old-mac-build-host#81: not every build host has the plain C/C++-only
-# ~/gcc14-ppc yet (as of 2026-09-13, only mini-intel2 has the ObjC-capable
-# ~/gcc14-ppc-objc; mini-intel's plain toolchain predates it and hasn't
+# ~/gcc14-ppc yet (as of 2026-09-13, only the i386 builder has the ObjC-capable
+# ~/gcc14-ppc-objc; an Intel mini's plain toolchain predates it and hasn't
 # caught up). SDL2 2.0.3's build is plain C at its core (only the Cocoa
 # backend's .m files need real Objective-C) and gcc14-ppc-objc's gcc
 # compiles plain C fine, so fall back to it -- detect by existence, not

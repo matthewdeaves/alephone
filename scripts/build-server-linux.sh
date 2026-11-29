@@ -90,7 +90,7 @@ if [ "$ARCH" = "x86_64" ]; then
 			mkdir -p /tmp/src
 			cp -a /workspace/. /tmp/src/
 			cd /tmp/src
-			find Source_Files -name "*.o" -delete -o -name "*.a" -delete || true
+			find Source_Files -name "*.o" -delete -o -name "*.a" -delete
 			PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig ./configure --host=x86_64-linux-gnu \
 				--enable-standalone-hub --disable-opengl \
 				--without-vpx --without-matroska --without-ebml --without-libyuv --without-nfd \
@@ -113,7 +113,7 @@ else
 			mkdir -p /tmp/src
 			cp -a /workspace/. /tmp/src/
 			cd /tmp/src
-			find Source_Files -name "*.o" -delete -o -name "*.a" -delete || true
+			find Source_Files -name "*.o" -delete -o -name "*.a" -delete
 			./configure --enable-standalone-hub --disable-opengl \
 				--without-vpx --without-matroska --without-ebml --without-libyuv --without-nfd \
 				--without-curl --without-zzip --without-miniupnpc --without-sdl_image --disable-steam --without-catch2 \

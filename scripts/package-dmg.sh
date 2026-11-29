@@ -67,7 +67,7 @@ mkdir -p "$DIST_DIR" "$STAGE_DIR"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR/Aleph One/Scenarios"
 # #40: not lipo -- the workstation's lipo no longer lists ppc slices.
-BIN_ARCHS="$("$REPO_ROOT/scripts/macho-archs.sh" "$BIN_SRC" 2>/dev/null || true)"
+BIN_ARCHS="$("$REPO_ROOT/scripts/macho-archs.sh" "$BIN_SRC")"
 case "$BIN_ARCHS" in
 	*ppc*) BIN_HAS_PPC=1 ;;
 	*) BIN_HAS_PPC=0 ;;
@@ -149,13 +149,13 @@ EOF
 	# the file landed in the bundle as "Aleph One.icns" while Info.plist's
 	# CFBundleIconFile still said "AlephOne.icns" -- LaunchServices found
 	# nothing and showed the default blank icon. Measured 2026-08-28 on
-	# imac-2019, a real human looking at a real Finder icon, not a guess.
+	# a modern Intel Mac, a real human looking at a real Finder icon, not a guess.
 	if [ -f "$ICON_SRC" ]; then
 		cp "$ICON_SRC" "$APP_DIR/Contents/Resources/$(basename "$ICON_SRC")"
 	fi
 
 	# Document icons
-	cp "$REPO_ROOT/Xcode/App_Resources/DataFileIcons/"*.icns "$APP_DIR/Contents/Resources/" 2>/dev/null || true
+	cp "$REPO_ROOT/Xcode/App_Resources/DataFileIcons/"*.icns "$APP_DIR/Contents/Resources/"
 
 	# Bundle the one dynamic dependency ppc doesn't statically link (SDL2 --
 	# everything else statically links, see build.sh's fetch step) so the
@@ -163,7 +163,7 @@ EOF
 	# absolute path. Measured 2026-08-28 (alephone#5): without this, the fat
 	# binary launches fine on machines that happen to share the build host's
 	# exact directory layout and crashes with dyld "Library not loaded"
-	# everywhere else -- including imac-2019, the P0 launch-reliability
+	# everywhere else -- including a modern Intel Mac, the P0 launch-reliability
 	# target. Same shape as quakespasm bundling SDL.framework into
 	# Contents/MacOS and retargeting to @executable_path.
 	#
@@ -218,7 +218,7 @@ EOF
 	# alephone#34: leaving the WHOLE bundle unsigned whenever ppc is present
 	# (the old behaviour here) doesn't just miss the Gatekeeper prompt -- on
 	# modern macOS RunningBoard refuses to spawn a fully unsigned process at
-	# all (measured live on imac-2019/Sequoia: RBSRequestErrorDomain code 5,
+	# all (measured live on a modern Intel Mac (Sequoia): RBSRequestErrorDomain code 5,
 	# "Launchd job spawn failed"), so a ppc-containing release could not be
 	# launched at all on any modern host, not merely warned about. Fix: sign
 	# only the non-ppc slices of the main executable, leaving the ppc slice's
@@ -228,7 +228,7 @@ EOF
 	# dylibs/Info.plist) in the ppc case -- that would try to re-sign the main
 	# executable as a whole and reintroduce the same ppc problem; scoped to
 	# what's needed to let RunningBoard/AMFI spawn the process (verified live
-	# on imac-2019 x86_64; not verified on real arm64 hardware this pass).
+	# on a modern Intel Mac x86_64; not verified on real arm64 hardware this pass).
 	if [ "$BIN_HAS_PPC" = 1 ]; then
 		local EXEC_PATH="$APP_DIR/Contents/MacOS/$EXEC_NAME"
 		# alephone#40: the workstation's lipo (CLT 27) can no longer name,
@@ -334,7 +334,7 @@ EOF
 # hidden read-only /private/var/.../AppTranslocation copy that has none of
 # its sibling data files (Map.scen, Scripts/, Scenarios/) next to it, which
 # LaunchServices can't tell apart from "person double-clicked the wrong
-# thing" (Reproduced live on imac-2019/Sequoia against a real Safari
+# thing" (Reproduced live on a modern Intel Mac (Sequoia) against a real Safari
 # download: process ran from AppTranslocation, hit
 # 'Please be sure the files ... are correctly installed' every launch until
 # quarantine was cleared and LaunchServices re-registered -- confirmed fixed
@@ -355,7 +355,7 @@ EOF
 # hides dotfiles by default, so a real user's drag of the *visible* DMG
 # items never brought the hidden helper along -- the script had nothing to
 # call and failed with "No such file or directory" (measured live
-# 2026-09-02, imac-2019, a real user's real drag-and-drop). Inlining the
+# 2026-09-02, a modern Intel Mac, a real user's real drag-and-drop). Inlining the
 # logic removes that failure mode entirely: one visible file, nothing else
 # has to survive the drag.
 cat > "$STAGE_DIR/Aleph One/Fix Launch Problems.command" << 'FIXEOF'

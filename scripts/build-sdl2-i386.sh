@@ -5,7 +5,7 @@
 # Source: deps' fork, matthewdeaves/SDL tag retro/tiger-i386-base (SDL#7):
 # the same SDL 2.0.3 Panther fork the ppc slice uses, plus two Cocoa fixes
 # a 10.4 build needs on 10.6+ (without them SDL_Init(VIDEO) finds no displays).
-# Built with deps' recipe on the first i386-cross host (ALEPHONE_SDL_I386_BUILD_HOST overrides): Apple clang and the real 10.4u SDK.
+# Built with deps' recipe on a modern Intel Mac (ALEPHONE_SDL_I386_BUILD_HOST, required): Apple clang and the real 10.4u SDK.
 # The i686 GCC 14 has no Objective-C, and SDL's Cocoa backend needs it.
 # The finished prefix is then copied to the i386 builder (first i386-cross host, or
 # ALEPHONE_I386_LINK_HOST), where build.sh links the i386 slice. sdl2-config
@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib-fleet.sh
 . "$REPO_ROOT/scripts/lib-fleet.sh"
 fleet_require_i386_hosts
-BUILD_HOST="${ALEPHONE_SDL_I386_BUILD_HOST:-${BUILD_HOSTS%% *}}"
+BUILD_HOST="${ALEPHONE_SDL_I386_BUILD_HOST:?set ALEPHONE_SDL_I386_BUILD_HOST to the modern Intel Mac (Apple clang + 10.4u SDK) that builds the i386 SDL; the i386-cross host is not one}"
 LINK_HOST="${ALEPHONE_I386_LINK_HOST:-${BUILD_HOSTS%% *}}"
 TAG=retro/tiger-i386-base
 PIN=4551b9a9598fb12f695882fa327af93ce7f93ff2

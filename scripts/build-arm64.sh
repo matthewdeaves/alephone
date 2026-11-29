@@ -185,6 +185,7 @@ ensure_arm64_deps
 BUILD_DIR="$HOME/oldmac/alephone/build-arm64"
 echo "[build-arm64] syncing source tree to $BUILD_DIR..."
 mkdir -p "$BUILD_DIR"
+# shellcheck disable=SC2046 # excludes are a deliberate word list
 rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 	"$REPO_ROOT/" "$BUILD_DIR/"
 _stamp_arm64="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
@@ -195,9 +196,11 @@ cd "$BUILD_DIR"
 # preserve autotools' dependency-order mtimes, so maintainer-mode rules can
 # decide configure.ac is newer than the generated configure/Makefile.in and
 # try to regenerate them with tools this run doesn't need.
-touch -t 202001010000 configure.ac acinclude.m4 $(find . -name '*.m4' -not -name aclocal.m4) $(find . -name Makefile.am)
+touch -t 202001010000 configure.ac acinclude.m4
+find . \( -name '*.m4' ! -name aclocal.m4 -o -name Makefile.am \) -exec touch -t 202001010000 {} +
 touch -t 202001020000 aclocal.m4
-touch -t 202001030000 configure config.h.in $(find . -name Makefile.in)
+touch -t 202001030000 configure config.h.in
+find . -name Makefile.in -exec touch -t 202001030000 {} +
 
 export CC=clang
 export CXX=clang++

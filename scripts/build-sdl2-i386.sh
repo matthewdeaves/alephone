@@ -15,6 +15,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
 BUILD_HOST="${ALEPHONE_SDL_I386_BUILD_HOST:-imac-2019}"
 LINK_HOST="${ALEPHONE_I386_LINK_HOST:-mini-intel2}"
 TAG=retro/tiger-i386-base
@@ -23,7 +24,7 @@ PREFIX=/Users/mini/oldmac/alephone/sdl2-i386-tiger104
 MARKER=.alephone-sdl2-i386-provenance
 EXPECTED="SDL2 2.0.3 pin=$PIN (matthewdeaves/SDL@$TAG) target=i386-apple-darwin8 flags=-arch,i386,-mmacosx-version-min=10.4,--disable-haptic"
 
-if ssh "$LINK_HOST" "test -f '$PREFIX/lib/libSDL2.a' && test \"\$(cat '$PREFIX/$MARKER' 2>/dev/null)\" = '$EXPECTED'"; then
+if ssh $SSH_OPTS "$LINK_HOST" "test -f '$PREFIX/lib/libSDL2.a' && test \"\$(cat '$PREFIX/$MARKER' 2>/dev/null)\" = '$EXPECTED'"; then
 	echo "[sdl2-i386] verified existing prefix on $LINK_HOST: $PREFIX"
 	exit 0
 fi
@@ -49,7 +50,7 @@ claim "$BUILD_HOST"
 echo "[sdl2-i386] building $TAG on $BUILD_HOST..."
 # ssh joins its arguments into one string for the remote login shell (zsh on
 # imac-2019), so quote each one: EXPECTED has spaces and parentheses.
-ssh "$BUILD_HOST" "bash -s -- $(printf '%q ' "$TAG" "$PIN" "$PREFIX" "$MARKER" "$EXPECTED")" << 'REMOTE_BUILD'
+ssh $SSH_OPTS "$BUILD_HOST" "bash -s -- $(printf '%q ' "$TAG" "$PIN" "$PREFIX" "$MARKER" "$EXPECTED")" << 'REMOTE_BUILD'
 set -euo pipefail
 TAG="$1"; PIN="$2"; PREFIX="$3"; MARKER="$4"; EXPECTED="$5"
 ROOT="$HOME/oldmac/alephone"
@@ -91,13 +92,13 @@ echo "[sdl2-i386] libSDL2.a sha256 $(shasum -a 256 "$PREFIX/lib/libSDL2.a" | cut
 REMOTE_BUILD
 
 echo "[sdl2-i386] copying the prefix to $LINK_HOST..."
-rsync -a "$BUILD_HOST:$PREFIX/" "$TMP/prefix/"
+rsync -e "ssh $SSH_OPTS" -a "$BUILD_HOST:$PREFIX/" "$TMP/prefix/"
 # One claim at a time (fleet rule 4a1e530): drop the build host before
 # taking the link host, never hold one while waiting for the other.
 for h in $CLAIMED; do "$REPO_ROOT/scripts/shared.sh" pick-bench-host.sh --release "$h" >/dev/null 2>&1; done
 CLAIMED=""
 claim "$LINK_HOST"
-ssh "$LINK_HOST" "rm -rf '$PREFIX' && mkdir -p '$(dirname "$PREFIX")'"
-rsync -a "$TMP/prefix/" "$LINK_HOST:$PREFIX/"
-ssh "$LINK_HOST" "test \"\$(cat '$PREFIX/$MARKER')\" = '$EXPECTED'"
+ssh $SSH_OPTS "$LINK_HOST" "rm -rf '$PREFIX' && mkdir -p '$(dirname "$PREFIX")'"
+rsync -e "ssh $SSH_OPTS" -a "$TMP/prefix/" "$LINK_HOST:$PREFIX/"
+ssh $SSH_OPTS "$LINK_HOST" "test \"\$(cat '$PREFIX/$MARKER')\" = '$EXPECTED'"
 echo "[sdl2-i386] prefix ready on $LINK_HOST: $PREFIX"

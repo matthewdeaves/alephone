@@ -4,6 +4,12 @@ Search by ticket or date; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## alephone#11 PPC link flags: why -force_load and the unexport deny-list (moved from build.sh)
+Symptom: Leopard AudioToolbox/CoreAudio/OpenGL re-export the system libstdc++.6.dylib, so libstdc++ symbols resolved cross-image into it (bad vtable, EXC_BAD_INSTRUCTION; 188 lazy binds).
+Fix: -static-libstdc++ -static-libgcc plus -Wl,-force_load of libstdc++.a/libgcc.a, and -unexported_symbols_list scripts/ppc-libstdcxx-unexport-list.txt (a deny-list of std::/__gnu_cxx::/__cxxabiv1::, global operator new/delete, and Itanium std abbreviations such as _ZTVSi).
+Not an allow-list: -exported_symbols_list (only _main) crashed Tiger at startup (dyld __keymgr_dwarf2_register_sections needs a libgcc symbol exported).
+Regenerate the list (nm -m snapshot; see its header) when the flags, toolchain or libstdc++.a change, and re-verify with a DYLD_PRINT_BINDINGS trace, not just a rebuild.
+
 ## alephone#47 Radeon 9700 (R300): shader renderer 0.1 fps, now auto-picks classic GL
 Symptom: 0.1 fps on qemu-tiger3d (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
 Fix: screen.cpp known_bad_shader_gpu GL_RENDERER match (alephone#16) adds "Radeon 9700". package-dmg.sh: guard `cat` of absent lipo log.

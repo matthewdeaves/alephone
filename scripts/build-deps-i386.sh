@@ -14,6 +14,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
 
 BUILD_HOST_CLAIMED=0
 if [ -z "${BUILD_HOST:-}" ]; then
@@ -29,13 +30,13 @@ fi
 trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
 
 echo "[deps-i386] syncing source archives to $BUILD_HOST..."
-ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/deps-src ~/oldmac/alephone/i386-deps'
-rsync -az "$REPO_ROOT/.deps/" "$BUILD_HOST:~/oldmac/alephone/deps-src/"
-scp -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
+ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/deps-src ~/oldmac/alephone/i386-deps'
+rsync -e "ssh $SSH_OPTS" -az "$REPO_ROOT/.deps/" "$BUILD_HOST:~/oldmac/alephone/deps-src/"
+scp $SSH_OPTS -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
 	"$BUILD_HOST:/tmp/boost-1.76.0-less_nocase-no-locale.patch"
 
 echo "[deps-i386] running cross-compilation on $BUILD_HOST..."
-ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
+ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
 set -euo pipefail
 
 SRC=~/oldmac/alephone/deps-src

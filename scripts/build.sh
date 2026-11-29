@@ -7,6 +7,7 @@ set -euo pipefail
 
 TARGET="${1:?usage: $0 <ppc|i386|x86_64>}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4}"; export SSH_OPTS
 
 . "$REPO_ROOT/scripts/source-stamp.sh"
 . "$REPO_ROOT/scripts/source-stamp-excludes.sh"
@@ -31,7 +32,13 @@ if [ "$TARGET" = "ppc" ] || [ "$TARGET" = "x86_64" ] || [ "$TARGET" = "i386" ]; 
 		BUILD_HOST_CLAIMED=1
 		echo "[build] claimed build host: $BUILD_HOST"
 	fi
-	trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
+	release_claim() {
+		if [ "$BUILD_HOST_CLAIMED" = 1 ]; then
+			"$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1 ||
+				echo "build.sh: FAILED to release the claim on $BUILD_HOST (check pick-build-host.sh --status)" >&2
+		fi
+	}
+	trap release_claim EXIT
 	BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
 fi
 
@@ -41,8 +48,9 @@ case "$TARGET" in
 	ppc)
 		BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/build-sdl2-ppc.sh"
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-ppc'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-ppc'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-ppc/"
 		# Stamp what was actually rsynced (source_stamp_compute matches the
 		# same exclude list the rsync above used), so `fat` below can tell
@@ -50,7 +58,7 @@ case "$TARGET" in
 		_stamp_ppc="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One PPC slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-ppc
@@ -99,51 +107,7 @@ export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$SDL_DIR/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.3 -isysroot $SDK -include stddef.h"
 COMMON_CXXFLAGS="-O2 -std=c++17 -mmacosx-version-min=10.3 -isysroot $SDK -include stddef.h"
-# -Wl,-force_load,<libstdc++.a/libgcc.a>: alephone#11, 2026-08-28. -static-libstdc++
-# -static-libgcc alone were not enough -- measured on real Leopard/PPC hardware
-# (imac-g5): calls like std::basic_istream<char>::operator>>(short&) (an
-# out-of-line libstdc++ symbol, not header-inline template code) were still
-# resolving into the SYSTEM's /usr/lib/libstdc++.6.dylib instead of our
-# statically-linked copy -- confirmed via the live crash reporter's Binary
-# Images list, PC landed inside that dylib's mapped range. Root cause: Leopard's
-# own AudioToolbox/CoreAudio/OpenGL frameworks (all three, all required) each
-# transitively link libstdc++.6.dylib themselves, and this toolchain's linker
-# apparently satisfies some libstdc++ symbol references from that reachable
-# dynamic re-export rather than pulling them from the static archive, even
-# with -static-libstdc++ set. Two ABI-incompatible libstdc++s' RTTI/locale
-# facet objects meeting across that boundary is an indirect call through a
-# bad vtable pointer -- EXC_BAD_INSTRUCTION, exactly what got hit. -force_load
-# makes every object in the given archive part of THIS binary unconditionally,
-# so there is no longer an unresolved reference for the wrong dylib to satisfy.
-# -Wl,-unexported_symbols_list,<libstdc++/__gnu_cxx/__cxxabiv1 deny-list>:
-# alephone#11, 2026-08-29. First attempt here was -exported_symbols_list
-# (an ALLOW-list of just _main) -- fixed Leopard's cross-image weak-bind
-# collision (below) but hid EVERYTHING not _main, collateral damage that
-# crashed real Tiger (mini-g4) 100% of the time at startup, before any
-# application code ran: EXC_BAD_ACCESS/KERN_PROTECTION_FAILURE at 0x0 in
-# libSystem's _malloc_initialize, via dyld's imageNotification ->
-# __keymgr_dwarf2_register_sections chain -- Tiger's old dyld (46.16) needs
-# some libgcc.a/runtime-support symbol visible for that DWARF-unwind
-# registration handshake that the blanket list also hid. Reverted, replaced
-# with a DENY-list (scripts/ppc-libstdcxx-unexport-list.txt): hides only the
-# actual collision surface (libstdc++.a's std::/__gnu_cxx::/__cxxabiv1::
-# namespaces plus global operator new/delete), leaves libgcc.a and
-# everything else exported exactly as before. Verified real hardware both
-# directions: Leopard (imac-g5) 0 cross-image libstdc++.6.dylib lazy binds
-# (down from 188 with no export restriction at all), Tiger (mini-g4) clean
-# launch, no crash-reporter entry. Panther not independently verified.
-# The list is a nm(1)-generated snapshot of the linked libstdc++/libgcc
-# symbol set at the time it was made -- regenerate it (see the file's own
-# header comment for the exact nm/awk recipe) if COMMON_LDFLAGS, the
-# toolchain, or libstdc++.a's version ever changes, and re-verify with a
-# real DYLD_PRINT_BINDINGS trace after regenerating, not just a rebuild --
-# this took multiple rounds to reach zero cross-image binds even with the
-# recipe below (Itanium name-mangling gotchas: nm -m's linkage-annotation
-# field shifts by one word for "weak external" vs "external", and some
-# real collision symbols have no textual std:: prefix at all -- global
-# operator new/delete and the Itanium ABI's single-letter substitution
-# abbreviations for the most common std types, e.g. _ZTVSi for "vtable for
-# std::istream").
+# Why -force_load and the unexport list: alephone#11 in BUGFIXES.md; regenerate the list per its header.
 COMMON_LDFLAGS="-mmacosx-version-min=10.3 -isysroot $SDK -L$DEPS/lib -L$SDL_DIR/lib -static-libstdc++ -static-libgcc -Wl,-force_load,$TOOLCHAIN/powerpc-apple-darwin8/lib/libstdc++.a -Wl,-force_load,$TOOLCHAIN/lib/gcc/powerpc-apple-darwin8/14.2.0/libgcc.a -Wl,-unexported_symbols_list,$(pwd)/scripts/ppc-libstdcxx-unexport-list.txt -lobjc -framework Cocoa -framework CoreFoundation -framework ApplicationServices -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework Carbon -framework IOKit -framework AGL -framework OpenGL -Wl,-w"
 COMMON_CPPFLAGS="-I$DEPS/include -I$SDL_DIR/include -I$SDL_DIR/include/SDL2 -I$DEPS/include/freetype2 -isysroot $SDK -include stddef.h"
 
@@ -180,7 +144,7 @@ make -j2 > /tmp/alephone_ppc_build.log 2>&1 || { tail -50 /tmp/alephone_ppc_buil
 echo "[build] PPC slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-ppc/Source_Files/alephone" "$REPO_ROOT/build/alephone-ppc"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-ppc/Source_Files/alephone" "$REPO_ROOT/build/alephone-ppc"
 		echo "[build] fetched build/alephone-ppc"
 		otool -hv "$REPO_ROOT/build/alephone-ppc"
 		mkdir -p "$REPO_ROOT/build/stamp-ppc"
@@ -197,13 +161,14 @@ REMOTE_BUILD
 		# The SDL prefix is prepared before this run claims mini-intel2 (see
 		# the top of this script): never hold one claim while taking another.
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-i386'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-i386'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-i386/"
 		_stamp_i386="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One i386 slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-i386
@@ -272,7 +237,7 @@ make -j2 > /tmp/alephone_i386_build.log 2>&1 || { tail -50 /tmp/alephone_i386_bu
 echo "[build] i386 slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-i386/Source_Files/alephone" "$REPO_ROOT/build/alephone-i386"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-i386/Source_Files/alephone" "$REPO_ROOT/build/alephone-i386"
 		echo "[build] fetched build/alephone-i386"
 		otool -hv "$REPO_ROOT/build/alephone-i386"
 		# Static SDL: no dylib to bundle, so the fat step must not fuse an
@@ -287,14 +252,15 @@ REMOTE_BUILD
 
 	x86_64)
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-x86_64'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-x86_64'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-x86_64/"
 		# See ppc branch above: stamp what was actually rsynced.
 		_stamp_x86_64="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One x86_64 slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-x86_64
@@ -528,7 +494,7 @@ fi
 echo "[build] x86_64 slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-x86_64/Source_Files/alephone" "$REPO_ROOT/build/alephone-x86_64"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-x86_64/Source_Files/alephone" "$REPO_ROOT/build/alephone-x86_64"
 		echo "[build] fetched build/alephone-x86_64"
 		otool -hv "$REPO_ROOT/build/alephone-x86_64"
 
@@ -558,12 +524,12 @@ REMOTE_BUILD
 		# records the prefix it actually linked in .sdl-dir (the two x86_64
 		# branches use different ones), and the load command to retarget is
 		# read from the binary itself -- no second copy of the path here.
-		_sdl_dir="$(ssh "$BUILD_HOST" 'cat ~/oldmac/alephone/build-x86_64/.sdl-dir')"
+		_sdl_dir="$(ssh $SSH_OPTS "$BUILD_HOST" 'cat ~/oldmac/alephone/build-x86_64/.sdl-dir')"
 		_sdl_ref="$(otool -L "$REPO_ROOT/build/alephone-x86_64" | awk '/libSDL2-2\.0\.0\.dylib/ {print $1; exit}')"
 		[ -n "$_sdl_dir" ] && [ -n "$_sdl_ref" ] || {
 			echo "build.sh: could not determine the linked SDL2 prefix/load command" >&2; exit 1; }
 		mkdir -p "$REPO_ROOT/build/deps-x86_64"
-		scp -q "$BUILD_HOST:$_sdl_dir/lib/libSDL2-2.0.0.dylib" \
+		scp $SSH_OPTS -q "$BUILD_HOST:$_sdl_dir/lib/libSDL2-2.0.0.dylib" \
 			"$REPO_ROOT/build/deps-x86_64/libSDL2-2.0.0.dylib"
 		echo "[build] fetched build/deps-x86_64/libSDL2-2.0.0.dylib"
 

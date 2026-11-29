@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
-# build-arm64.sh - build the arm64 (Apple Silicon) slice.
+# build-arm64.sh - build the native arm64 (Apple Silicon) slice on this workstation.
 #
-# This one runs HERE, on the workstation, not on a remote build host. Unlike
-# ppc/x86_64 (scripts/build.sh), which cross-compile on old Intel minis, arm64
-# is native: this machine IS the only Apple Silicon Mac in the fleet
-# (old-mac-build-host docs/apple-silicon-arm64.md), so there is nothing to
-# cross-compile from and nowhere else to build it.
-#
-# Unlike ppc/x86_64, this slice deliberately tracks upstream Aleph One's
-# CURRENT engine and CURRENT dependency versions (alephone#17) -- there is no
-# ancient-toolchain or big-endian constraint here to pin anything back for.
-# Six deps, same as the other two slices, but modern ones: Homebrew for
-# boost/asio/freetype/libsndfile(+codec chain)/libpng, a from-source static
-# SDL2_ttf and openal-soft (Homebrew ships those as dylibs only, or with
-# extra transitive deps this port doesn't want), and the fleet's own pinned
-# SDL2 2.32.4 (~/oldmac/sdl2-arm64) -- Homebrew's own "sdl2" is keg-only,
-# shadowed by sdl2-compat, and using the fleet's already-verified build is
-# both simpler and consistent with every other port here.
+# Tracks upstream Aleph One and current dependency versions: Homebrew for
+# boost/asio/freetype/libsndfile/libpng, static SDL2_ttf and openal-soft built
+# from source, and the fleet-pinned SDL2 (~/oldmac/sdl2-arm64).
 #
 # usage: scripts/build-arm64.sh
 # post:  build/alephone-arm64 present, ad-hoc signed, arm64-only, and

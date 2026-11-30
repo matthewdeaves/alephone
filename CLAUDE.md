@@ -11,6 +11,7 @@ Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Ma
 - Client tags use `vX.Y.Z`; server tags use `server-vX.Y.Z`; delete old releases without `--cleanup-tag` (see docs/RELEASE.md, BUGFIXES #9).
 - QEMU VM (`scripts/shared.sh fleet-hosts.sh --role vm`): one claim via `pick-bench-host.sh --run`, deploy, smoke, bench and screendump inside it (see docs/VM-TIGER.md).
 - Issues: do not file or track GitHub issues or tickets. Fix obvious work in a commit or PR; record a fixed bug in BUGFIXES.md and a failed experiment in INCIDENTS.md; anything that needs Matt (a decision, a device check, a real-hardware test) goes in the session's final report.
+- Each agent works in its own git worktree (`git worktree add`); never run tests or commit in a checkout another agent is using, because they would run over, or commit, that agent's unfinished changes.
 
 ## Where to look
 - Docs → `docs/README.md`

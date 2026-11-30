@@ -25,6 +25,7 @@
 #   ARM64_LEASE_DIR  work dir (default <repo>/build/arm64-lease); big, keep it off /home
 #   ARM64_VM_SSH     ssh words for the VM (default "-p 2222 admin@127.0.0.1": the
 #                    tunnel a lease opens; there is no VM at all outside a lease)
+#   ARM64_AUTOTOOLS  tarball from scripts/gen-autotools.sh (bundle only; required)
 #   ARM64_REF        git ref to export (default HEAD); it must be the commit the
 #                    other slices were built from, or build.sh fat refuses the slice
 #
@@ -101,6 +102,10 @@ cmd_bundle() {
 	# the exclude list, so they are put back by hand.
 	mapfile -t tar_excludes < <(tar_exclude_args)
 	git -C "$REPO_ROOT" archive --format=tar "$ref" | tar -x -C "$BUNDLE/src" "${tar_excludes[@]}"
+	# configure and the Makefile.in files are not committed (scripts/gen-autotools.sh makes them);
+	# the other slices were built from a tree carrying the same tarball, so the stamps agree.
+	[ -f "${ARM64_AUTOTOOLS:-}" ] || die "set ARM64_AUTOTOOLS to the tarball scripts/gen-autotools.sh made"
+	tar -xf "$ARM64_AUTOTOOLS" -C "$BUNDLE/src"
 	# shellcheck source=/dev/null
 	. "$BUNDLE/vendor/source-stamp.sh"
 	source_stamp_compute "$BUNDLE/src" "$SOURCE_STAMP_EXCLUDES" > "$BUNDLE/STAMP"
@@ -143,5 +148,5 @@ case "${1:-}" in
 bundle) cmd_bundle ;;
 run) cmd_run ;;
 verify) cmd_verify ;;
-*) sed -n '3,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '3,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

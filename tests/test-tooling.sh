@@ -192,6 +192,15 @@ else skip "package-dmg cells (pinned macho-archs.sh not resolvable; set OLDMAC_B
 out="$(FAKE_RELEASE_FAIL=1 FAKE_RELEASED="$TMP/released" bash "$TMP/lib-driver.sh" "$LR" 2>&1 >/dev/null)"
 case "$out" in *"FAILED to release"*) ok "lib-fleet reports a failed release" ;; *) bad "lib-fleet reports a failed release: $out" ;; esac
 
+# arm64 lease route: usage, refusal off Apple Silicon, one well-formed pin per tarball.
+out="$("$ROOT/scripts/arm64-lease.sh" 2>&1)" && bad "arm64-lease.sh no-arg fails" || case "$out" in *"arm64-lease.sh bundle"*) ok "arm64-lease.sh no-arg prints usage" ;; *) bad "arm64-lease.sh usage: $out" ;; esac
+if [ "$(uname -m)" != arm64 ]; then
+	out="$(ALEPHONE_ARM64_VENDOR="$TMP" ALEPHONE_ARM64_PREFIX="$TMP/p" "$ROOT/scripts/build-deps-arm64.sh" 2>&1)" && bad "build-deps-arm64.sh refuses off arm64" || case "$out" in *"Apple Silicon"*) ok "build-deps-arm64.sh refuses off arm64" ;; *) bad "build-deps-arm64.sh refusal: $out" ;; esac
+fi
+# shellcheck disable=SC1091
+bad_pins=$(. "$ROOT/scripts/arm64-pins.sh"; for e in "${ARM64_PINS[@]}" "$SNDFILE_XZ"; do IFS='|' read -r n h u <<<"$e"; [ -n "$n" ] && [ "${#h}" = 64 ] && case "$u" in https://*) ;; *) echo "$n";; esac || echo "$n"; done)
+[ -z "$bad_pins" ] && ok "arm64 pins are name|sha256|https url" || bad "arm64 pins malformed: $bad_pins"
+
 # Public repo: no machine names or user paths in the tooling.
 if grep -nE '/Users/[a-z]|mini-[a-z]|imac-[0-9a-z]' "$ROOT"/scripts/*.sh "$ROOT"/scripts/dmg-port.conf | grep -v 'scripts/shared.sh'; then bad "no machine names in scripts"; else ok "no machine names in scripts"; fi
 

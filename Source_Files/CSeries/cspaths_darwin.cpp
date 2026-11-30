@@ -6,7 +6,11 @@
 #include "cspaths.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <sys/param.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
 #include <string>
 
 static std::string _add_app_name(std::string parent)
@@ -33,6 +37,82 @@ static std::string _get_local_data_path()
 	return local_data_dir;
 }
 
+/*
+ * Gatekeeper App Translocation (macOS 10.12+): a quarantined .app that Finder
+ * has not moved on its own is run from a random read-only mount,
+ * /private/var/folders/.../AppTranslocation/<uuid>/d/Aleph One.app, holding the
+ * .app and nothing else. The DMG ships an "Aleph One" FOLDER with Marathon's
+ * data and Scenarios/ beside the app, so kPathDefaultData (the app's parent)
+ * pointed into that empty mount until the quarantine flag was cleared.
+ *
+ * SecTranslocateIsTranslocatedURL / SecTranslocateCreateOriginalPathForURL
+ * (Security.framework, 10.12+) map the mount back to the real location. They
+ * are looked up with dlsym, never linked, so the PowerPC and Intel slices still
+ * build on SDKs that predate them (10.3.9 to 10.7); there dlsym returns NULL,
+ * which is fine because nothing is translocated on those OSes. CFErrorRef is
+ * spelled void* for the same reason.
+ *
+ * Returns a new reference to the original URL, or NULL when `url` is not
+ * translocated or cannot be resolved.
+ */
+static CFURLRef _copy_untranslocated_url(CFURLRef url)
+{
+	typedef Boolean (*is_t)(CFURLRef, Boolean *, void *);
+	typedef CFURLRef (*orig_t)(CFURLRef, void *);
+	char path[MAXPATHLEN];
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8 *)path, MAXPATHLEN) ||
+	    !strstr(path, "/AppTranslocation/"))
+		return NULL;
+	void *sec = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY);
+	if (!sec)
+		return NULL;
+	is_t is_translocated = (is_t)dlsym(sec, "SecTranslocateIsTranslocatedURL");
+	orig_t create_original = (orig_t)dlsym(sec, "SecTranslocateCreateOriginalPathForURL");
+	Boolean translocated = false;
+	CFURLRef original = NULL;
+	if (is_translocated && create_original && is_translocated(url, &translocated, NULL) && translocated)
+		original = create_original(url, NULL);
+	dlclose(sec);
+	if (original && CFURLGetFileSystemRepresentation(original, true, (UInt8 *)path, MAXPATHLEN))
+		fprintf(stderr, "App Translocation: resolved %s\n", path);
+	return original;
+}
+
+/*
+ * Still translocated (resolution failed): look in the two other places a player
+ * may keep the game, else explain what to do. A CoreFoundation notice works
+ * before SDL has a window, and the engine's own "missing Map/Shapes" alert
+ * follows it.
+ */
+static void _fix_translocated_dir(std::string &dir)
+{
+	if (dir.find("/AppTranslocation/") == std::string::npos)
+		return;
+	const char *home = getenv("HOME");
+	std::string cands[2] = {
+		std::string(home ? home : "") + "/Library/Application Support/Aleph One",
+		"/Applications/Aleph One",
+	};
+	struct stat st;
+	for (int i = 0; i < 2; i++)
+	{
+		if (stat((cands[i] + "/Shapes").c_str(), &st) == 0)
+		{
+			fprintf(stderr, "App Translocation: using %s\n", cands[i].c_str());
+			dir = cands[i];
+			return;
+		}
+	}
+	fprintf(stderr, "App Translocation: could not find the real Aleph One folder\n");
+	CFUserNotificationDisplayNotice(0, kCFUserNotificationStopAlertLevel, NULL, NULL, NULL,
+		CFSTR("Aleph One cannot find its game folder"),
+		CFSTR("macOS is running Aleph One.app from a temporary read-only copy, so it cannot "
+		      "see the Marathon files next to it.\n\nOpen the \"Aleph One\" folder and "
+		      "double-click \"Fix Launch Problems.command\" once, or move the whole folder "
+		      "to /Applications with the Finder, then open Aleph One.app again."),
+		NULL);
+}
+
 static std::string _get_default_data_path()
 {
 	static std::string default_dir = "";
@@ -43,6 +123,12 @@ static std::string _get_default_data_path()
 		if (bundle)
 		{
 			CFURLRef url = CFBundleCopyBundleURL(bundle);
+			CFURLRef real = url ? _copy_untranslocated_url(url) : NULL;
+			if (real)
+			{
+				CFRelease(url);
+				url = real;
+			}
 			if (url)
 			{
 				CFURLRef url2 = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, url);
@@ -55,6 +141,7 @@ static std::string _get_default_data_path()
 				CFRelease(url);
 			}
 		}
+		_fix_translocated_dir(default_dir);
 	}
 	return default_dir;
 }

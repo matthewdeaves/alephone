@@ -2,7 +2,6 @@
 # Build the Linux dedicated-server release for Aleph One standalone hub.
 #
 # usage: scripts/build-server-linux.sh [--arch x86_64|aarch64] [--version V]
-#        [--allow-dirty]
 # output: dist/server/alephone-server-<version>-linux-<arch>.tar.gz
 
 set -euo pipefail
@@ -12,15 +11,12 @@ cd "$REPO_ROOT"
 
 ARCH="x86_64"
 VERSION=""
-VERSION_GIVEN=0
-ALLOW_DIRTY=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--arch)    ARCH="${2:?--arch needs a value}"; shift 2 ;;
-		--version) VERSION="${2:?--version needs a value}"; VERSION_GIVEN=1; shift 2 ;;
-		--allow-dirty) ALLOW_DIRTY=1; shift ;;
-		-h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+		--version) VERSION="${2:?--version needs a value}"; shift 2 ;;
+		-h|--help) sed -n '2,5p' "$0"; exit 0 ;;
 		*) echo "$0: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -94,7 +90,7 @@ if [ "$ARCH" = "x86_64" ]; then
 			mkdir -p /tmp/src
 			cp -a /workspace/. /tmp/src/
 			cd /tmp/src
-			find Source_Files -name "*.o" -delete -o -name "*.a" -delete || true
+			find Source_Files -name "*.o" -delete -o -name "*.a" -delete
 			PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig ./configure --host=x86_64-linux-gnu \
 				--enable-standalone-hub --disable-opengl \
 				--without-vpx --without-matroska --without-ebml --without-libyuv --without-nfd \
@@ -117,7 +113,7 @@ else
 			mkdir -p /tmp/src
 			cp -a /workspace/. /tmp/src/
 			cd /tmp/src
-			find Source_Files -name "*.o" -delete -o -name "*.a" -delete || true
+			find Source_Files -name "*.o" -delete -o -name "*.a" -delete
 			./configure --enable-standalone-hub --disable-opengl \
 				--without-vpx --without-matroska --without-ebml --without-libyuv --without-nfd \
 				--without-curl --without-zzip --without-miniupnpc --without-sdl_image --disable-steam --without-catch2 \

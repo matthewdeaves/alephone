@@ -1,34 +1,38 @@
 #!/usr/bin/env bash
-# build-deps-intel.sh - Build 6 Aleph One dependencies for x86_64 Intel Mac on mini-intel
+# build-deps-intel.sh - Build 6 Aleph One dependencies for x86_64 Intel Mac on the x86_64 builder
 # Target: x86_64 Intel (Mac OS X 10.6+)
+# Builds the x86_64 deps prefix that build.sh links against, once per host.
+# usage: scripts/build-deps-intel.sh   (BUILD_HOST set: the caller holds its claim)
 # Toolchain: GCC 7.5.0 (~/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host/bin, or the legacy ~/gcc14-ppc-build)
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 
-BUILD_HOST="mini-intel"
-BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
+fleet_acquire_build_host "alephone build-deps-intel"
+trap fleet_release_claim EXIT
 echo "[deps-intel] building x86_64 Intel dependencies on $BUILD_HOST..."
 
-scp -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
+scp $SSH_OPTS -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
 	"$BUILD_HOST:/tmp/boost-1.76.0-less_nocase-no-locale.patch"
 
-ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
+ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
 set -euo pipefail
 
-PREFIX="/Users/mini/oldmac/alephone/intel-deps"
-SRC_DIR="/Users/mini/oldmac/alephone/deps-src"
-BUILD_DIR="/Users/mini/oldmac/alephone/deps-build-intel"
+PREFIX="$HOME/oldmac/alephone/intel-deps"
+SRC_DIR="$HOME/oldmac/alephone/deps-src"
+BUILD_DIR="$HOME/oldmac/alephone/deps-build-intel"
 # buildhost is moving this out of $HOME into ~/oldmac (tidy, 2026-09-22);
 # use whichever exists, new location first.
-TOOLCHAIN=/Users/mini/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host
-[ -d "$TOOLCHAIN" ] || TOOLCHAIN=/Users/mini/gcc14-ppc-build/tools/gcc-7.5.0-host
-SDL_DIR="/Users/mini/oldmac/sdl2-x86_64"
+TOOLCHAIN="$HOME/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host"
+[ -d "$TOOLCHAIN" ] || TOOLCHAIN="$HOME/gcc14-ppc-build/tools/gcc-7.5.0-host"
+SDL_DIR="$HOME/oldmac/sdl2-x86_64"
 
 mkdir -p "$PREFIX/include" "$PREFIX/lib" "$PREFIX/lib/pkgconfig" "$BUILD_DIR"
 
-export PATH="$TOOLCHAIN/bin:/Users/mini/local/bin:$PATH"
+export PATH="$TOOLCHAIN/bin:$HOME/local/bin:$PATH"
 export CC="$TOOLCHAIN/bin/gcc-7"
 export CXX="$TOOLCHAIN/bin/g++-7"
 export AR="/usr/bin/ar"
@@ -101,11 +105,10 @@ fi
 
 echo "=== [4/6] Asio 1.28.0 ==="
 if [ ! -f "$PREFIX/include/asio.hpp" ]; then
-    cp -R /Users/mini/oldmac/alephone/ppc-deps/include/asio* "$PREFIX/include/" 2>/dev/null || {
-        cd "$BUILD_DIR"
-        tar -xf "$SRC_DIR/asio-1.28.0.tar.bz2" || true
-        cp -R asio-1.28.0/include/* "$PREFIX/include/"
-    }
+    cd "$BUILD_DIR"
+    rm -rf asio-1.28.0
+    tar -xf "$SRC_DIR/asio-1.28.0.tar.bz2"
+    cp -R asio-1.28.0/include/* "$PREFIX/include/"
 fi
 
 echo "=== [5/6] libsndfile 1.2.2 ==="

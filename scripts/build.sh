@@ -7,32 +7,22 @@ set -euo pipefail
 
 TARGET="${1:?usage: $0 <ppc|i386|x86_64>}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 
-. "$REPO_ROOT/scripts/source-stamp.sh"
+# shellcheck source=/dev/null
+. "$("$REPO_ROOT/scripts/shared.sh" --resolve source-stamp.sh)"
 . "$REPO_ROOT/scripts/source-stamp-excludes.sh"
 
-BUILD_HOST_CLAIMED=0
 if [ "$TARGET" = "ppc" ] || [ "$TARGET" = "x86_64" ] || [ "$TARGET" = "i386" ]; then
-	# #30: the i386 cross-compiler (old-mac-build-host#85) exists only on
-	# mini-intel2, so i386 always picks from that one host, whatever
-	# BUILD_HOSTS a caller set for the other slices.
-	[ "$TARGET" = "i386" ] && export BUILD_HOSTS="${ALEPHONE_I386_BUILD_HOSTS:-mini-intel2}"
-	# i386's SDL leg (imac-2019, then a copy to mini-intel2) takes and drops
-	# its own claims first, so this run never holds one claim while waiting
-	# for another (fleet rule 4a1e530). A no-op when the prefix is current.
+	# i386 picks from the i386-cross hosts whatever BUILD_HOSTS a caller set.
+	[ "$TARGET" = "i386" ] && fleet_require_i386_hosts
+	# i386's SDL leg takes and drops its own claims first, so this run never
+	# holds one claim while waiting for another (fleet rule 4a1e530). A no-op
+	# when the prefix is current.
 	[ "$TARGET" = "i386" ] && [ -z "${BUILD_HOST:-}" ] && "$REPO_ROOT/scripts/build-sdl2-i386.sh"
-	if [ -z "${BUILD_HOST:-}" ]; then
-		export BENCH_LOCK_CLAIM="${BENCH_LOCK_CLAIM:-$$.$(date +%s).${RANDOM:-0}}"
-		BUILD_HOST="$(BUILD_LOCK_WAIT="${BUILD_LOCK_WAIT:-900}" \
-			"$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --acquire "alephone build.sh $TARGET")" || {
-			echo "build.sh: no free Intel build host; see scripts/shared.sh pick-build-host.sh --status" >&2
-			exit 1
-		}
-		BUILD_HOST_CLAIMED=1
-		echo "[build] claimed build host: $BUILD_HOST"
-	fi
-	trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
-	BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/migrate-home-layout.sh"
+	fleet_acquire_build_host "alephone build.sh $TARGET"
+	trap fleet_release_claim EXIT
 fi
 
 mkdir -p "$REPO_ROOT/build"
@@ -41,8 +31,9 @@ case "$TARGET" in
 	ppc)
 		BUILD_HOST="$BUILD_HOST" "$REPO_ROOT/scripts/build-sdl2-ppc.sh"
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-ppc'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-ppc'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-ppc/"
 		# Stamp what was actually rsynced (source_stamp_compute matches the
 		# same exclude list the rsync above used), so `fat` below can tell
@@ -50,7 +41,7 @@ case "$TARGET" in
 		_stamp_ppc="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One PPC slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-ppc
@@ -63,9 +54,9 @@ touch -t 202001010000 configure.ac acinclude.m4 $(find . -name '*.m4' -not -name
 touch -t 202001020000 aclocal.m4
 touch -t 202001030000 configure config.h.in $(find . -name Makefile.in)
 
-DEPS=/Users/mini/oldmac/alephone/ppc-deps
-TOOLCHAIN=/Users/mini/gcc14-ppc
-# Host-conditional SDK path (old-mac-build-host#47): imac-2019 runs a sealed
+DEPS="$HOME/oldmac/alephone/ppc-deps"
+TOOLCHAIN="$HOME/gcc14-ppc"
+# Host-conditional SDK path (old-mac-build-host#47): a modern Intel Mac runs a sealed
 # system volume (csrutil enabled) -- /Developer can never exist there, real
 # SDKs live at ~/SDKs instead. Detect by existence, not hostname, so this
 # runs correctly inside the quoted heredoc without plumbing $BUILD_HOST
@@ -78,12 +69,16 @@ else
 	echo "build.sh: no MacOSX10.3.9 SDK found (checked /Developer/SDKs and ~/SDKs)" >&2
 	exit 1
 fi
-		SDL_DIR=/Users/mini/oldmac/alephone/sdl2-ppc-tiger103
+		SDL_DIR="$HOME/oldmac/alephone/sdl2-ppc-tiger103"
 		# Explicit check: an `a && b` list does not trip set -e when `a` fails (#36).
 		if [ ! -x "$SDL_DIR/bin/sdl2-config" ] || [ ! -f "$SDL_DIR/lib/libSDL2.a" ]; then
 			echo "build.sh: private SDL2 prefix missing at $SDL_DIR (run scripts/build-sdl2-ppc.sh)" >&2
 			exit 1
 		fi
+
+for f in "$DEPS/lib/libopenal.a" "$DEPS/lib/libSDL2_ttf.a"; do
+	[ -e "$f" ] || { echo "build.sh: ppc input missing: $f (scripts/build-deps-ppc.sh builds the deps)" >&2; exit 1; }
+done
 
 # Ensure SDL2 headers accessible as <SDL2/SDL.h> and <SDL.h>
 ln -sf "$SDL_DIR/include/SDL2" "$DEPS/include/SDL2"
@@ -94,56 +89,12 @@ export CXX="$TOOLCHAIN/bin/powerpc-apple-darwin8-g++"
 export OBJCXX="$TOOLCHAIN/bin/powerpc-apple-darwin8-g++"
 export AR="$TOOLCHAIN/bin/powerpc-apple-darwin8-ar"
 export RANLIB="$TOOLCHAIN/bin/powerpc-apple-darwin8-ranlib"
-export PATH="/Users/mini/local/bin:$TOOLCHAIN/bin:$PATH"
+export PATH="$HOME/local/bin:$TOOLCHAIN/bin:$PATH"
 export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$SDL_DIR/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.3 -isysroot $SDK -include stddef.h"
 COMMON_CXXFLAGS="-O2 -std=c++17 -mmacosx-version-min=10.3 -isysroot $SDK -include stddef.h"
-# -Wl,-force_load,<libstdc++.a/libgcc.a>: alephone#11, 2026-08-28. -static-libstdc++
-# -static-libgcc alone were not enough -- measured on real Leopard/PPC hardware
-# (imac-g5): calls like std::basic_istream<char>::operator>>(short&) (an
-# out-of-line libstdc++ symbol, not header-inline template code) were still
-# resolving into the SYSTEM's /usr/lib/libstdc++.6.dylib instead of our
-# statically-linked copy -- confirmed via the live crash reporter's Binary
-# Images list, PC landed inside that dylib's mapped range. Root cause: Leopard's
-# own AudioToolbox/CoreAudio/OpenGL frameworks (all three, all required) each
-# transitively link libstdc++.6.dylib themselves, and this toolchain's linker
-# apparently satisfies some libstdc++ symbol references from that reachable
-# dynamic re-export rather than pulling them from the static archive, even
-# with -static-libstdc++ set. Two ABI-incompatible libstdc++s' RTTI/locale
-# facet objects meeting across that boundary is an indirect call through a
-# bad vtable pointer -- EXC_BAD_INSTRUCTION, exactly what got hit. -force_load
-# makes every object in the given archive part of THIS binary unconditionally,
-# so there is no longer an unresolved reference for the wrong dylib to satisfy.
-# -Wl,-unexported_symbols_list,<libstdc++/__gnu_cxx/__cxxabiv1 deny-list>:
-# alephone#11, 2026-08-29. First attempt here was -exported_symbols_list
-# (an ALLOW-list of just _main) -- fixed Leopard's cross-image weak-bind
-# collision (below) but hid EVERYTHING not _main, collateral damage that
-# crashed real Tiger (mini-g4) 100% of the time at startup, before any
-# application code ran: EXC_BAD_ACCESS/KERN_PROTECTION_FAILURE at 0x0 in
-# libSystem's _malloc_initialize, via dyld's imageNotification ->
-# __keymgr_dwarf2_register_sections chain -- Tiger's old dyld (46.16) needs
-# some libgcc.a/runtime-support symbol visible for that DWARF-unwind
-# registration handshake that the blanket list also hid. Reverted, replaced
-# with a DENY-list (scripts/ppc-libstdcxx-unexport-list.txt): hides only the
-# actual collision surface (libstdc++.a's std::/__gnu_cxx::/__cxxabiv1::
-# namespaces plus global operator new/delete), leaves libgcc.a and
-# everything else exported exactly as before. Verified real hardware both
-# directions: Leopard (imac-g5) 0 cross-image libstdc++.6.dylib lazy binds
-# (down from 188 with no export restriction at all), Tiger (mini-g4) clean
-# launch, no crash-reporter entry. Panther not independently verified.
-# The list is a nm(1)-generated snapshot of the linked libstdc++/libgcc
-# symbol set at the time it was made -- regenerate it (see the file's own
-# header comment for the exact nm/awk recipe) if COMMON_LDFLAGS, the
-# toolchain, or libstdc++.a's version ever changes, and re-verify with a
-# real DYLD_PRINT_BINDINGS trace after regenerating, not just a rebuild --
-# this took multiple rounds to reach zero cross-image binds even with the
-# recipe below (Itanium name-mangling gotchas: nm -m's linkage-annotation
-# field shifts by one word for "weak external" vs "external", and some
-# real collision symbols have no textual std:: prefix at all -- global
-# operator new/delete and the Itanium ABI's single-letter substitution
-# abbreviations for the most common std types, e.g. _ZTVSi for "vtable for
-# std::istream").
+# Why -force_load and the unexport list: alephone#11 in BUGFIXES.md; regenerate the list per its header.
 COMMON_LDFLAGS="-mmacosx-version-min=10.3 -isysroot $SDK -L$DEPS/lib -L$SDL_DIR/lib -static-libstdc++ -static-libgcc -Wl,-force_load,$TOOLCHAIN/powerpc-apple-darwin8/lib/libstdc++.a -Wl,-force_load,$TOOLCHAIN/lib/gcc/powerpc-apple-darwin8/14.2.0/libgcc.a -Wl,-unexported_symbols_list,$(pwd)/scripts/ppc-libstdcxx-unexport-list.txt -lobjc -framework Cocoa -framework CoreFoundation -framework ApplicationServices -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework Carbon -framework IOKit -framework AGL -framework OpenGL -Wl,-w"
 COMMON_CPPFLAGS="-I$DEPS/include -I$SDL_DIR/include -I$SDL_DIR/include/SDL2 -I$DEPS/include/freetype2 -isysroot $SDK -include stddef.h"
 
@@ -180,7 +131,7 @@ make -j2 > /tmp/alephone_ppc_build.log 2>&1 || { tail -50 /tmp/alephone_ppc_buil
 echo "[build] PPC slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-ppc/Source_Files/alephone" "$REPO_ROOT/build/alephone-ppc"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-ppc/Source_Files/alephone" "$REPO_ROOT/build/alephone-ppc"
 		echo "[build] fetched build/alephone-ppc"
 		otool -hv "$REPO_ROOT/build/alephone-ppc"
 		mkdir -p "$REPO_ROOT/build/stamp-ppc"
@@ -194,16 +145,17 @@ REMOTE_BUILD
 		# the 10.4 floor from scripts/build-sdl2-i386.sh (deps' SDL#7 fork,
 		# built with Apple clang). Nothing to bundle: like ppc, the slice
 		# carries its own SDL.
-		# The SDL prefix is prepared before this run claims mini-intel2 (see
+		# The SDL prefix is prepared before this run claims the i386 builder (see
 		# the top of this script): never hold one claim while taking another.
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-i386'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-i386'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-i386/"
 		_stamp_i386="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One i386 slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-i386
@@ -213,10 +165,10 @@ touch -t 202001010000 configure.ac acinclude.m4 $(find . -name '*.m4' -not -name
 touch -t 202001020000 aclocal.m4
 touch -t 202001030000 configure config.h.in $(find . -name Makefile.in)
 
-DEPS=/Users/mini/oldmac/alephone/i386-deps
-TOOLCHAIN=/Users/mini/oldmac/gcc14-i686
+DEPS="$HOME/oldmac/alephone/i386-deps"
+TOOLCHAIN="$HOME/oldmac/gcc14-i686"
 SDK=/Developer/SDKs/MacOSX10.4u.sdk
-SDL_DIR=/Users/mini/oldmac/alephone/sdl2-i386-tiger104
+SDL_DIR="$HOME/oldmac/alephone/sdl2-i386-tiger104"
 for f in "$SDK" "$TOOLCHAIN/bin/i686-apple-darwin8-g++" "$DEPS/lib/libopenal.a" "$DEPS/lib/libSDL2_ttf.a" "$SDL_DIR/lib/libSDL2.a"; do
 	[ -e "$f" ] || { echo "build.sh: i386 input missing: $f (scripts/build-deps-i386.sh builds the deps)" >&2; exit 1; }
 done
@@ -226,7 +178,7 @@ export CXX="$TOOLCHAIN/bin/i686-apple-darwin8-g++"
 export OBJCXX="$TOOLCHAIN/bin/i686-apple-darwin8-g++"
 export AR="$TOOLCHAIN/bin/i686-apple-darwin8-ar"
 export RANLIB="$TOOLCHAIN/bin/i686-apple-darwin8-ranlib"
-export PATH="/Users/mini/local/bin:$TOOLCHAIN/bin:$PATH"
+export PATH="$HOME/local/bin:$TOOLCHAIN/bin:$PATH"
 export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$SDL_DIR/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.4 -isysroot $SDK -include stddef.h"
@@ -272,7 +224,7 @@ make -j2 > /tmp/alephone_i386_build.log 2>&1 || { tail -50 /tmp/alephone_i386_bu
 echo "[build] i386 slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-i386/Source_Files/alephone" "$REPO_ROOT/build/alephone-i386"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-i386/Source_Files/alephone" "$REPO_ROOT/build/alephone-i386"
 		echo "[build] fetched build/alephone-i386"
 		otool -hv "$REPO_ROOT/build/alephone-i386"
 		# Static SDL: no dylib to bundle, so the fat step must not fuse an
@@ -287,14 +239,15 @@ REMOTE_BUILD
 
 	x86_64)
 		echo "[build] syncing source tree to $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-x86_64'
-		rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
+		ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/build-x86_64'
+		# shellcheck disable=SC2046 # excludes are a deliberate word list
+		rsync -e "ssh $SSH_OPTS" -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 			"$REPO_ROOT/" "$BUILD_HOST:~/oldmac/alephone/build-x86_64/"
 		# See ppc branch above: stamp what was actually rsynced.
 		_stamp_x86_64="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 		echo "[build] compiling Aleph One x86_64 slice on $BUILD_HOST..."
-		ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
+		ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_BUILD'
 set -euo pipefail
 
 cd ~/oldmac/alephone/build-x86_64
@@ -306,27 +259,27 @@ touch -t 202001010000 configure.ac acinclude.m4 $(find . -name '*.m4' -not -name
 touch -t 202001020000 aclocal.m4
 touch -t 202001030000 configure config.h.in $(find . -name Makefile.in)
 
-DEPS=/Users/mini/oldmac/alephone/intel-deps
+DEPS="$HOME/oldmac/alephone/intel-deps"
 # buildhost is moving this out of $HOME into ~/oldmac (tidy, 2026-09-22);
 # use whichever exists, new location first.
-TOOLCHAIN=/Users/mini/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host
-[ -d "$TOOLCHAIN" ] || TOOLCHAIN=/Users/mini/gcc14-ppc-build/tools/gcc-7.5.0-host
+TOOLCHAIN="$HOME/oldmac/gcc14-ppc-build/tools/gcc-7.5.0-host"
+[ -d "$TOOLCHAIN" ] || TOOLCHAIN="$HOME/gcc14-ppc-build/tools/gcc-7.5.0-host"
 # alephone#33/#31, manager 14:53: the old sdl2-x86_64 prefix is stock SDL2
 # 2.0.22 built at INTEL_MIN=10.7, so its libSDL2-2.0.0.dylib hard-references
 # an AppKit symbol (_NSBackingPropertyOldScaleFactorKey) that doesn't exist
 # on Snow Leopard -- dyld aborts at launch. sdl2-snow-x86_64 is the same
 # recipe/source built at INTEL_MIN=10.6 (old-mac-halflife's 10.6 slice
-# already links it and passes on mini-sl); at that floor the same symbol
+# already links it and passes on a Snow Leopard mini); at that floor the same symbol
 # becomes a weak import (verified: `nm -m` shows "weak external" there vs.
 # plain "external" on the 10.7 build) -- dyld tolerates it being absent
 # instead of aborting. No SDL source change, just the deployment-target
 # floor this prefix was built at. This makes 10.6 the new effective x86_64
 # floor (#31).
-SDL_DIR=/Users/mini/oldmac/sdl2-snow-x86_64
+SDL_DIR="$HOME/oldmac/sdl2-snow-x86_64"
 
 # alephone#15: that GCC 7.5 bootstrap exists to build the PPC cross-toolchain
 # on Lion, not to compile application code, and doesn't run at all on modern
-# hosts like imac-2019/Sequoia ("ld: library 'System' not found" -- its own
+# hosts like a modern Intel Mac (Sequoia) ("ld: library 'System' not found" -- its own
 # bundled ld can't find libSystem there). Probe for a working link, not a
 # hostname or OS version, matching this repo's existing "runtime detection,
 # not per-machine tuning" convention (see the ppc branch's SDK path check
@@ -346,6 +299,10 @@ echo "[build] using GCC 7.5 cross-toolchain (10.6 floor)"
 # Tell the local dylib fetch below which prefix this branch linked (#38).
 printf '%s\n' "$SDL_DIR" > ~/oldmac/alephone/build-x86_64/.sdl-dir
 
+for f in "$DEPS/lib/libopenal.a" "$DEPS/lib/libSDL2_ttf.a"; do
+	[ -e "$f" ] || { echo "build.sh: intel input missing: $f (scripts/build-deps-intel.sh builds the deps)" >&2; exit 1; }
+done
+
 # Ensure SDL2 headers accessible as <SDL2/SDL.h> and <SDL.h>
 ln -sf "$SDL_DIR/include/SDL2" "$DEPS/include/SDL2"
 cp "$DEPS/include/SDL2/SDL_ttf.h" "$DEPS/include/" 2>/dev/null || true
@@ -355,7 +312,7 @@ export CXX="$TOOLCHAIN/bin/g++-7"
 export OBJCXX="$TOOLCHAIN/bin/g++-7"
 export AR="/usr/bin/ar"
 export RANLIB="/usr/bin/ranlib"
-export PATH="/Users/mini/local/bin:$TOOLCHAIN/bin:$PATH"
+export PATH="$HOME/local/bin:$TOOLCHAIN/bin:$PATH"
 export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$SDL_DIR/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.6"
@@ -396,13 +353,13 @@ make -j2 > /tmp/alephone_intel_build.log 2>&1 || { tail -50 /tmp/alephone_intel_
 else
 echo "[build] GCC 7.5 cross-toolchain doesn't run here -- using native clang + Homebrew (10.9 floor)"
 # #38: the 10.6-floor sdl2-snow-x86_64 prefix only exists where the GCC 7.5
-# path runs (mini-intel). This path's own floor is 10.9, so the 10.7-floor
+# path runs (an Intel mini). This path's own floor is 10.9, so the 10.7-floor
 # prefix every Intel build host has is the right one here.
-SDL_DIR=/Users/mini/oldmac/sdl2-x86_64
+SDL_DIR="$HOME/oldmac/sdl2-x86_64"
 printf '%s\n' "$SDL_DIR" > ~/oldmac/alephone/build-x86_64/.sdl-dir
 
 # alephone#15. Deliberately NOT the same recipe as the GCC 7.5 path: this is
-# native compilation (imac-2019 IS x86_64), so there is no reason to route
+# native compilation (a modern Intel Mac is x86_64), so there is no reason to route
 # through a cross-bootstrap compiler at all. Mirrors scripts/build-arm64.sh's
 # shape closely -- Homebrew for boost/asio/freetype/libsndfile(+codec chain)/
 # libpng, a from-source static SDL2_ttf and openal-soft (Homebrew ships
@@ -528,7 +485,7 @@ fi
 echo "[build] x86_64 slice build succeeded: $(ls -la Source_Files/alephone)"
 REMOTE_BUILD
 
-		rsync -az "$BUILD_HOST:~/oldmac/alephone/build-x86_64/Source_Files/alephone" "$REPO_ROOT/build/alephone-x86_64"
+		rsync -e "ssh $SSH_OPTS" -az "$BUILD_HOST:~/oldmac/alephone/build-x86_64/Source_Files/alephone" "$REPO_ROOT/build/alephone-x86_64"
 		echo "[build] fetched build/alephone-x86_64"
 		otool -hv "$REPO_ROOT/build/alephone-x86_64"
 
@@ -539,8 +496,8 @@ REMOTE_BUILD
 		# It links against $SDL_DIR/lib on the build host as a bare absolute
 		# path, which only exists on machines that happen to share that exact
 		# filesystem layout -- measured 2026-08-28 (alephone#5): a fresh
-		# x86_64 build crashed at launch on imac-2019 with `Library not
-		# loaded: /Users/mini/oldmac/sdl2-x86_64/lib/libSDL2-2.0.0.dylib`,
+		# x86_64 build crashed at launch on a modern Intel Mac with `Library not
+		# loaded: $HOME/oldmac/sdl2-x86_64/lib/libSDL2-2.0.0.dylib`,
 		# dyld "Library missing". Fetch the actual dylib alongside the binary
 		# so package-dmg.sh can bundle it into each app's Contents/Frameworks
 		# and retarget the load command to @executable_path -- the same
@@ -558,12 +515,12 @@ REMOTE_BUILD
 		# records the prefix it actually linked in .sdl-dir (the two x86_64
 		# branches use different ones), and the load command to retarget is
 		# read from the binary itself -- no second copy of the path here.
-		_sdl_dir="$(ssh "$BUILD_HOST" 'cat ~/oldmac/alephone/build-x86_64/.sdl-dir')"
+		_sdl_dir="$(ssh $SSH_OPTS "$BUILD_HOST" 'cat ~/oldmac/alephone/build-x86_64/.sdl-dir')"
 		_sdl_ref="$(otool -L "$REPO_ROOT/build/alephone-x86_64" | awk '/libSDL2-2\.0\.0\.dylib/ {print $1; exit}')"
 		[ -n "$_sdl_dir" ] && [ -n "$_sdl_ref" ] || {
 			echo "build.sh: could not determine the linked SDL2 prefix/load command" >&2; exit 1; }
 		mkdir -p "$REPO_ROOT/build/deps-x86_64"
-		scp -q "$BUILD_HOST:$_sdl_dir/lib/libSDL2-2.0.0.dylib" \
+		scp $SSH_OPTS -q "$BUILD_HOST:$_sdl_dir/lib/libSDL2-2.0.0.dylib" \
 			"$REPO_ROOT/build/deps-x86_64/libSDL2-2.0.0.dylib"
 		echo "[build] fetched build/deps-x86_64/libSDL2-2.0.0.dylib"
 
@@ -602,7 +559,7 @@ REMOTE_BUILD
 		fi
 		# #30: i386 is a declared slice, so a fat build without it fails
 		# loudly instead of quietly shipping less. ALEPHONE_FAT_WITHOUT_I386=1
-		# is the explicit opt-out (e.g. mini-intel2 is off), and says so.
+		# is the explicit opt-out (e.g. the i386 builder is off), and says so.
 		if [ "${ALEPHONE_FAT_WITHOUT_I386:-0}" = 1 ]; then
 			echo "[fat] WARNING: ALEPHONE_FAT_WITHOUT_I386=1 -- building WITHOUT the declared i386 slice (#30)" >&2
 			rm -f "$REPO_ROOT/build/alephone-i386"

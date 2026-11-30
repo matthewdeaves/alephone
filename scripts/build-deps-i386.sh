@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # build-deps-i386.sh - cross-compile the i386 slice's dependencies (alephone#30)
 # Target: i686-apple-darwin8, sysroot: MacOSX10.4u.sdk, floor 10.4
-# Toolchain: ~/oldmac/gcc14-i686 on mini-intel2 (old-mac-build-host#85); the
-#            only host that has it, so this pins the build-host picker to it.
-# Output prefix: /Users/mini/oldmac/alephone/i386-deps
+# Toolchain: ~/oldmac/gcc14-i686 on the i386 cross builder (old-mac-build-host#85); the
+#            i386-cross hosts only (ALEPHONE_I386_BUILD_HOSTS overrides).
+# Output prefix: ~/oldmac/alephone/i386-deps
 #
 # Same recipe as build-deps-ppc.sh, step for step (no cmake: openal-soft is
 # compiled by hand with only the loopback/null backends, which is all Aleph One
@@ -14,52 +14,45 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/lib-fleet.sh
+. "$REPO_ROOT/scripts/lib-fleet.sh"
 
-BUILD_HOST_CLAIMED=0
-if [ -z "${BUILD_HOST:-}" ]; then
-	export BENCH_LOCK_CLAIM="${BENCH_LOCK_CLAIM:-$$.$(date +%s).${RANDOM:-0}}"
-	BUILD_HOST="$(BUILD_HOSTS="${BUILD_HOSTS:-mini-intel2}" BUILD_LOCK_WAIT="${BUILD_LOCK_WAIT:-900}" \
-		"$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --acquire "alephone build-deps-i386")" || {
-		echo "build-deps-i386.sh: mini-intel2 is not free; see scripts/shared.sh pick-build-host.sh --status" >&2
-		exit 1
-	}
-	BUILD_HOST_CLAIMED=1
-	echo "[deps-i386] claimed build host: $BUILD_HOST"
-fi
-trap '[ "$BUILD_HOST_CLAIMED" = 1 ] && "$REPO_ROOT/scripts/shared.sh" pick-build-host.sh --release "$BUILD_HOST" >/dev/null 2>&1; true' EXIT
+fleet_require_i386_hosts
+fleet_acquire_build_host "alephone build-deps-i386"
+trap fleet_release_claim EXIT
 
 echo "[deps-i386] syncing source archives to $BUILD_HOST..."
-ssh "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/deps-src ~/oldmac/alephone/i386-deps'
-rsync -az "$REPO_ROOT/.deps/" "$BUILD_HOST:~/oldmac/alephone/deps-src/"
-scp -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
+ssh $SSH_OPTS "$BUILD_HOST" 'mkdir -p ~/oldmac/alephone/deps-src ~/oldmac/alephone/i386-deps'
+rsync -e "ssh $SSH_OPTS" -az "$REPO_ROOT/.deps/" "$BUILD_HOST:~/oldmac/alephone/deps-src/"
+scp $SSH_OPTS -q "$REPO_ROOT/scripts/patches/boost-1.76.0-less_nocase-no-locale.patch" \
 	"$BUILD_HOST:/tmp/boost-1.76.0-less_nocase-no-locale.patch"
 
 echo "[deps-i386] running cross-compilation on $BUILD_HOST..."
-ssh "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
+ssh $SSH_OPTS "$BUILD_HOST" 'bash -s' << 'REMOTE_SCRIPT'
 set -euo pipefail
 
 SRC=~/oldmac/alephone/deps-src
 BUILD=~/oldmac/alephone/deps-build-i386
 PREFIX=~/oldmac/alephone/i386-deps
-TOOLCHAIN=/Users/mini/oldmac/gcc14-i686
+TOOLCHAIN="$HOME/oldmac/gcc14-i686"
 SDK=/Developer/SDKs/MacOSX10.4u.sdk
 [ -d "$SDK" ] || { echo "build-deps-i386.sh: no $SDK on this host" >&2; exit 1; }
 [ -x "$TOOLCHAIN/bin/i686-apple-darwin8-g++" ] || { echo "build-deps-i386.sh: no i686 toolchain at $TOOLCHAIN" >&2; exit 1; }
 JOBS=2
-SDL_PREFIX=/Users/mini/oldmac/alephone/sdl2-i386-tiger104
+SDL_PREFIX="$HOME/oldmac/alephone/sdl2-i386-tiger104"
 if [ ! -x "$SDL_PREFIX/bin/sdl2-config" ] || [ ! -f "$SDL_PREFIX/lib/libSDL2.a" ]; then
 	echo "build-deps-i386.sh: i386 SDL2 prefix missing at $SDL_PREFIX (run scripts/build-sdl2-i386.sh)" >&2
 	exit 1
 fi
 
 TAR=tar
-[ -x /Users/mini/local/bin/gtar ] && TAR=/Users/mini/local/bin/gtar
+[ -x "$HOME/local/bin/gtar" ] && TAR="$HOME/local/bin/gtar"
 
 export CC="$TOOLCHAIN/bin/i686-apple-darwin8-gcc"
 export CXX="$TOOLCHAIN/bin/i686-apple-darwin8-g++"
 export AR="$TOOLCHAIN/bin/i686-apple-darwin8-ar"
 export RANLIB="$TOOLCHAIN/bin/i686-apple-darwin8-ranlib"
-export PATH="/Users/mini/local/bin:$TOOLCHAIN/bin:$PATH"
+export PATH="$HOME/local/bin:$TOOLCHAIN/bin:$PATH"
 export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$SDL_PREFIX/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=10.4 -isysroot $SDK -include stddef.h"
@@ -210,7 +203,7 @@ if [ ! -f "$PREFIX/lib/libopenal.a" ]; then
     fi
     cd openal-soft-1.23.1
     
-    # Generate config.h (same as the PPC recipe: no cmake on mini-intel2)
+    # Generate config.h (same as the PPC recipe: no cmake on the i386 builder)
     cat > config.h << 'EOFCFG'
 #pragma once
 #define __STDC_FORMAT_MACROS 1
@@ -353,8 +346,7 @@ EOFTP
     $RANLIB "$PREFIX/lib/libopenal.a"
     
     # pkgconfig file for openal
-    cat > "$PREFIX/lib/pkgconfig/openal.pc" << 'EOFPC'
-prefix=/Users/mini/oldmac/alephone/i386-deps
+    { echo "prefix=$PREFIX"; cat << 'EOFPC'
 exec_prefix=${prefix}
 libdir=${exec_prefix}/lib
 includedir=${prefix}/include
@@ -365,6 +357,7 @@ Version: 1.23.1
 Libs: -L${libdir} -lopenal
 Cflags: -I${includedir} -I${includedir}/AL
 EOFPC
+    } > "$PREFIX/lib/pkgconfig/openal.pc"
     echo "  openal-soft installed"
 fi
 

@@ -4,52 +4,65 @@ Search by ticket or date; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## package-dmg.sh history (moved from comments)
+alephone#9: a bare `git describe` named a client DMG after the server-v1.0.0 tag on the same commit; `--match 'release-*' --match 'v[0-9]*'` fixes it (2026-08-28).
+alephone#13: one Aleph One.app, not three; the icon is copied under its own filename because "Aleph One.icns" no longer matched CFBundleIconFile "AlephOne.icns" and Finder showed the blank icon.
+alephone#5: the fat binary crashed with dyld "Library not loaded" off the build host, so SDL2 is bundled into Contents/Frameworks. Safari quarantines the DMG and Finder re-applies the flag, so a quarantined app was App-Translocated away from its data files; "Fix Launch Problems.command" ships inside the "Aleph One" folder (a DMG-root sibling or a hidden helper did not survive a drag) and is self-contained. install_name_tool cannot parse the PPC slice ("cmdsize is zero"), so it runs only on the thin x86_64/arm64 slices and the standalone dylib.
+alephone#34: fully unsigned bundles are refused by RunningBoard on modern macOS ("Launchd job spawn failed"), so the non-ppc slices are signed and the ppc slice stays byte-identical. alephone#40: the workstation's lipo cannot list or thin ppc, so llvm-lipo thins, signs and -replaces each non-ppc slice. A signing failure now fails the package, and the slices dir is removed by one EXIT trap.
+`-layout SPUD`: hdiutil's default GPT image does not mount on Panther ("no mountable file systems").
+
+## alephone#11 PPC link flags: why -force_load and the unexport deny-list (moved from build.sh)
+Symptom: Leopard AudioToolbox/CoreAudio/OpenGL re-export the system libstdc++.6.dylib, so libstdc++ symbols resolved cross-image into it (bad vtable, EXC_BAD_INSTRUCTION; 188 lazy binds).
+Fix: -static-libstdc++ -static-libgcc plus -Wl,-force_load of libstdc++.a/libgcc.a, and -unexported_symbols_list scripts/ppc-libstdcxx-unexport-list.txt (a deny-list of std::/__gnu_cxx::/__cxxabiv1::, global operator new/delete, and Itanium std abbreviations such as _ZTVSi).
+Not an allow-list: -exported_symbols_list (only _main) crashed Tiger at startup (dyld __keymgr_dwarf2_register_sections needs a libgcc symbol exported).
+Regenerate the list (nm -m snapshot; see its header) when the flags, toolchain or libstdc++.a change, and re-verify with a DYLD_PRINT_BINDINGS trace, not just a rebuild.
+
 ## alephone#47 Radeon 9700 (R300): shader renderer 0.1 fps, now auto-picks classic GL
-Symptom: 0.1 fps on qemu-tiger3d (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
+Symptom: 0.1 fps on the QEMU VM host (G4 + Radeon 9700 PRO, Tiger; qemu#10). sprite/wall.frag branch per-pixel; R300 -> CPU (PPEmulatorRun).
 Fix: screen.cpp known_bad_shader_gpu GL_RENDERER match (alephone#16) adds "Radeon 9700". package-dmg.sh: guard `cat` of absent lipo log.
-Verified qemu-tiger3d, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-ppc-symbols.sh PASS (530 strong, 0 weak).
-Real imac-g5 (Leopard 10.5.8, reports "Radeon 9600"): classic picked unforced, 30.3/59.9/59.8 fps, no regression.
+Verified the QEMU VM host, no override: gl-tier 0 picked, 30.3/60.3/139.1 fps; check-sdk-symbols.sh PASS (530 strong, 0 weak).
+Real G5 iMac (Leopard 10.5.8, reports "Radeon 9600"): classic picked unforced, 30.3/59.9/59.8 fps, no regression.
 Caveat: the literal "Radeon 9700" match is VM-evidence-only; no real 9700/9800/X300-X600 card was available.
 
 ## alephone#45 bench-evidence.sh read INVALID on slow real hosts despite a live, verified run
-Symptom: "liveness did not advance" / "frames byte-identical" on imac-g5 while fps-log showed continuous gameplay.
+Symptom: "liveness did not advance" / "frames byte-identical" on a G5 iMac while fps-log showed continuous gameplay.
 Cause: bench-adapter.sh bench_launch quit the game 6s after returning; ssh/hash/capture/ping overhead ate 3-8s on Leopard PPC.
 Fix: hardcoded 6s replaced by tunable ALEPHONE_BENCH_QUIT_GRACE, default 20s. Confirmed with a 30s direct unwrapped run.
 
 ## alephone#39 Intel GMA 950 Macs ran at about 1 fps by default (also alephone#30)
 Cause: GPU advertises GLSL so shader renderer was chosen, but it has no hardware vertex shaders (GL 1.4).
-mini-intel (Lion, 800x600, uncapped, x86_64+i386): shader 0.6-1.8 fps (0.9-1.8 s frames), classic 6.8-6.9 fps (~150 ms).
+Intel mini (Lion, 800x600, uncapped, x86_64+i386): shader 0.6-1.8 fps (0.9-1.8 s frames), classic 6.8-6.9 fps (~150 ms).
 Fix: added "GMA 950" to the classic-GL GPU list beside "Radeon 9600"; covers every Core Solo/Duo Mac the i386 slice targets.
 
 ## alephone#39 Film/file passed on command line hung macOS startup before the window opened
 Symptom: app frontmost, menu bar only, ignored Quit; blocked fps benches. sample: main thread in SDL_Init, modal alert never drew.
 Cause: SDL Cocoa_RegisterApp calls [NSApp finishLaunching] before its delegate exists; argv taken as documents, NSDocumentClass empty.
 Fix: NSTreatUnknownArgumentsAsOpen=NO before SDL_Init (system_disable_argv_document_open, csalerts_darwin.cpp), plain objc-runtime C.
-A/B imac-2019: v1.1.0 stuck in runModal, 0 fps; fixed build replayed the film at 114 fps, tier 2.
+A/B on a modern Intel Mac: v1.1.0 stuck in runModal, 0 fps; fixed build replayed the film at 114 fps, tier 2.
 
 ## alephone#34 Release candidate could not launch on modern macOS when fat binary had a ppc slice
-Found in imac-2019 (Sequoia) smoke check. Cause: package-dmg.sh shipped bundle fully unsigned if ppc present; RunningBoard refuses (code 5).
+Found on modern Intel Mac (Sequoia) smoke check. Cause: package-dmg.sh shipped bundle fully unsigned if ppc present; RunningBoard refuses (code 5).
 Isolation: a signed, ppc-stripped copy of the same binary launched fine.
 Fix: thin out ppc, ad-hoc codesign the rest, lipo the untouched ppc slice back (sha256-identical before/after).
-Verified real deploy + LaunchServices launch on imac-2019 (SMOKE PASS, alive 10s+).
+Verified real deploy + LaunchServices launch on a modern Intel Mac (SMOKE PASS, alive 10s+).
 Caveat: not verified on real arm64 hardware.
 
 ## alephone#16 PPC/Leopard ATI R300: shader renderer ~0.5 fps despite full GLSL reported
-Real imac-g5 (Radeon 9600/RV351) unplayable; mini-g4 (older GPU, classic renderer) "played lovely". Two causes:
+Real G5 iMac (Radeon 9600/RV351) unplayable; G4 mini (older GPU, classic renderer) "played lovely". Two causes:
 1) Shader floor/ceiling + viewer sprite used GL_POLYGON (28% in gleFallbackBegin); GL_TRIANGLE_FAN/GL_QUADS (675a0ea6), small gain.
 2) Sprite GLSL (Shader::S_Sprite) ran in driver software interpreter (gldLLVMFPTransformFallback, glvmInterpretFPTransformFour).
 Fix: screen.cpp GL_RENDERER "Radeon 9600" forces classic Rasterizer_OGL_Class/OGL_Render.cpp; ALEPHONE_FORCE_CLASSIC_GL=1 overrides.
-Verified real imac-g5: no fallback hits in sample, playtest "totally playable". Other R300 parts (9500-9800, X300-X800) unconfirmed.
+verified real G5 iMac: no fallback hits in sample, playtest "totally playable". Other R300 parts (9500-9800, X300-X800) unconfirmed.
 
 ## alephone#11 PPC/Leopard: two 100%-reproducible SIGILL crashes on every launch (from alephone#5)
-Real imac-g5 (10.5.8), crash-reporter Binary Images; both fixed, verified by 15s+ direct runs.
+Real G5 iMac (10.5.8), crash-reporter Binary Images; both fixed, verified by 15s+ direct runs.
 1) boost iptree less_nocase std::toupper(ch, locale): GCC14 PPC miscompiles. scripts/patches/boost-1.76.0-less_nocase-no-locale.patch.
 2) istream>>(short&) via stream_translator: system libstdc++.6.dylib (via AudioToolbox etc.) wins. Fix: -Wl,-force_load libstdc++.a/libgcc.a
 Then unresolved: `malloc: *** error ... Non-aligned pointer being freed` (also Marathon 1); suspect PPC struct-alignment/big-endian bug.
 Follow-up: the -unexported_symbols_list entry (also alephone#11) below.
 
 ## alephone#5 x86_64 slice: `dyld: Library not loaded` on every machine but the build host
-Found on imac-2019 (Sequoia). Cause: linked libSDL2-2.0.0.dylib by absolute path /Users/mini/oldmac/sdl2-x86_64/lib/...; other deps static.
+Found on a modern Intel Mac (Sequoia). Cause: linked libSDL2-2.0.0.dylib by absolute path ~/oldmac/sdl2-x86_64/lib/...; other deps static.
 Fix: build.sh fetches the .dylib and retargets its load command to @executable_path on the THIN slice before lipo.
 Must precede lipo: current install_name_tool fails on the ppc slice ("malformed load command 0 (cmdsize is zero)").
 package-dmg.sh bundles the dylib into Contents/Frameworks/ (same shape as quakespasm's SDL.framework).
@@ -89,7 +102,7 @@ Fix: scripts/build.sh touches sources older and generated files newer right afte
 ## alephone#5 DMG packaging had no code signing or quarantine handling
 Symptom: unsigned app on modern macOS commonly shows false "app is damaged, move to trash".
 Fix: package-dmg.sh adds ad-hoc `codesign --force --deep -s -` + quarantine stripping (clear-launch-quarantine.sh, old-mac-build-host).
-Verified: imac-2019 (Sequoia) went from launching nothing to a running process via LaunchServices `open`.
+Verified: a modern Intel Mac (Sequoia) went from launching nothing to a running process via LaunchServices `open`.
 Caveat: `spctl -a -vv` still says rejected (no Developer ID/notarization, out of scope); one-time right-click-Open remains.
 
 ## 2026-09-28 (no ticket) deploy-dmg.sh/smoke-dmg.sh remote-shell portability bugs on real fleet OSes
@@ -111,11 +124,11 @@ Matters because the PPC cross build uses autotools, not Xcode (upstream builds m
 ## alephone#11 Leopard libstdc++ collision: -unexported_symbols_list deny-list replaced allow-list
 Superseded first try -Wl,-exported_symbols_list (4ab82a53; fixed Leopard, crashed Tiger at startup): docs/archive/BUGFIXES-superseded.md.
 Final fix: deny-list of libstdc++.a/__gnu_cxx/__cxxabiv1 symbols, scripts/ppc-libstdcxx-unexport-list.txt (~11.2k, `nm -m`); libgcc.a kept.
-Real hw: imac-g5 (Leopard) 0 libstdc++.6.dylib cross-image binds (was 188), 45s soak, no malloc warnings; mini-g4 (Tiger) 18s/45s, no crash.
+Real hw: G5 iMac (Leopard) 0 libstdc++.6.dylib cross-image binds (was 188), 45s soak, no malloc warnings; a G4 mini (Tiger) 18s/45s, no crash.
 Residual risk: ~200 reverse binds (~istream/~ostream, string _Rep, locale facet ids) now hit SYSTEM libstdc++; no crash seen.
 Synthetic repro missed this; recorded on alephone#11, not called fully fixed.
 
-## 2026-09-28 (no ticket) deploy-dmg.sh aborted on yosemite (Panther 10.3.9) before quarantine-clear
+## 2026-09-28 (no ticket) deploy-dmg.sh aborted on a G3 (Panther 10.3.9) before quarantine-clear
 Cause: `hdiutil detach <mountpoint-path>` always fails there ("No such file or directory"); by device node works. `set -eu` aborted.
 Diagnosed by buildhost with `bash -x`. Effect: apps copied but never quarantine-cleared.
 Fix: quarantine-clear now runs before detach; detach uses device node from `mount` first, falls back to path, warns instead of aborting.
@@ -129,26 +142,26 @@ Cause: openal-soft enables it on clang >= 20; clang 21 header trips coreaudio.cp
 Removing the lambdas' noexcept did not help (diagnostic concerns the target C function-pointer type).
 Fix: forced HAVE_WFUNCTION_EFFECTS off in the dependency's CMakeLists.txt, not engine code.
 
-## alephone#15 imac-2019 as x86_64 build host: shared GCC 7.5 bootstrap toolchain fails on Sequoia
+## alephone#15 a modern Intel Mac as x86_64 build host: shared GCC 7.5 bootstrap toolchain fails on Sequoia
 Error: bundled ld `ld: library 'System' not found` (toolchain exists to build the PPC cross-compiler on Lion, not app code).
 Fix: build.sh x86_64 branch probes for a working link at runtime, else native clang + Homebrew.
 Fallback deployment-target floor is 10.9 (GCC path 10.6): asio needs __thread TLS, fails at -mmacosx-version-min=10.6.
 
-## 2026-09-28 (no ticket) G3 (yosemite, 10.3.9): SDL_OpenFPFromBundleOrFallback called NSAutoreleasePool drain
+## 2026-09-28 (no ticket) G3 (10.3.9): SDL_OpenFPFromBundleOrFallback called NSAutoreleasePool drain
 Crash: EXC_BREAKPOINT in _NSRaiseError via _objc_msgForward (unrecognized selector); ScenarioChooser::add_scenario -> SDL_RWFromFile.
 Cause: -drain is 10.4+ (Panther Foundation 6.3.6 lacks it). Bug was in panther-sdl2 (fleet SDL 2.0.3 fork), not alephone source.
 Fix: swapped to -release there (same without ObjC GC); ppc slice's SDL2 rebuilt.
 Verified on the same real G3: reaches scenario chooser and plays, no new crash report.
 
-## alephone#24 EXC_BREAKPOINT in NSWindow setContentSize/Cocoa_SetWindowFullscreen, mini-g4 Tiger
+## alephone#24 EXC_BREAKPOINT in NSWindow setContentSize/Cocoa_SetWindowFullscreen, G4 mini Tiger
 2026-09-03. Cause: shell.cpp SDL_WINDOWEVENT_FOCUS_GAINED "Mojave" workaround toggled SDL_SetWindowFullscreen off/on on all Apple builds.
 Traps in -[NSWindow _setFrameCommon:display:stashSize:] on Tiger AppKit (not GCC14); scmode_fullscreen="false" predated it.
 Fix: gate on sysctlbyname("kern.osrelease") Darwin major >= 18 (Mojave+).
-Verified real mini-g4: ppc slice lipo'd into deployed fat binary, --nogl + scenario dir alive 25s+ (crashed ~1s before), clean SIGTERM.
+Verified real G4 mini: ppc slice lipo'd into deployed fat binary, --nogl + scenario dir alive 25s+ (crashed ~1s before), clean SIGTERM.
 
 ## alephone#21 App Translocation on fresh DMG download: "Map, Shapes, Images, Sounds ... (error -1)"
-2026-09-02, imac-2019. Cause: app kept com.apple.quarantine, so macOS ran a read-only AppTranslocation/<uuid>/d/ copy apart from data files.
+2026-09-02, a modern Intel Mac. Cause: app kept com.apple.quarantine, so macOS ran a read-only AppTranslocation/<uuid>/d/ copy apart from data files.
 get_data_path(kPathDefaultData) in cspaths_darwin.cpp uses CFBundleCopyBundleURL(), which breaks there.
 Fix, package-dmg.sh, 3 passes: db8549f0 hidden dotfile sidecar (lost on drag), b2fe710f inlined clear+lsregister -f, 94d9dc20 in app dir.
-Shipped release-20260902-fat-5; deployed + smoke-tested on imac-2019 (quarantine cleared, launched).
+Shipped release-20260902-fat-5; deployed + smoke-tested on a modern Intel Mac (quarantine cleared, launched).
 Open: app needed two launch attempts after the fix script; not root-caused.

@@ -110,7 +110,7 @@ ticket if wanted.
    the metaserver to go with it); fixed, then verified clean.
 3. ~~Confirm a real PPC/Intel client can complete a gather against a
    Linux-hosted `standalone_hub`~~ **Done, 2026-08-30.** Gathered on a real
-   PowerPC Mac (`imac-g5`), joined from a real Intel Mac, and the reverse —
+   PowerPC Mac (the iMac G5), joined from a real Intel Mac, and the reverse —
    both directions, real gameplay, against `g.matthewdeaves.com`.
 4. Hosting/deployment is `retro-server-infra`'s call, not this repo's — this
    repo ships the binary/image, sequencing across repos is the manager's.

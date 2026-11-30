@@ -3,13 +3,14 @@
 Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Marathon/alephone`: one fat binary, ppc (10.3.9 target, 10.4 fallback), i386, x86_64, arm64 (matrix in `PORTING-PPC.md`); scenarios are submodules in `data/Scenarios/`.
 
 ## Traps
-- Never PR, push branches or file issues upstream; the maintainer refuses porting patches (see PORTING-PPC.md).
+- Never PR or push branches upstream; the maintainer refuses porting patches (see PORTING-PPC.md).
 - Never pipe picker acquisition; `| tail` hid a failed claim (see INCIDENTS.md, 2026-09-23).
-- PPC deps exist only on mini-intel: use `BUILD_HOSTS=mini-intel`; `BUILD_HOST=` skips the lock (see docs/BUILD-OPERATIONS.md).
+- PPC deps exist only on the PPC builder: set `BUILD_HOSTS` to it (name in the build-host docs); `BUILD_HOST=` skips the lock (see docs/BUILD-OPERATIONS.md).
 - Audit PPC undefined symbols against 10.3.9 before launch; one newer symbol makes dyld abort on a G3 (see PORTING-PPC.md).
 - Treat `std::locale` facet calls as PPC crash suspects (see docs/ppc-lessons.md).
 - Client tags use `vX.Y.Z`; server tags use `server-vX.Y.Z`; delete old releases without `--cleanup-tag` (see docs/RELEASE.md, BUGFIXES #9).
-- qemu-tiger3d: one claim via `pick-bench-host.sh --run`, deploy, smoke, bench and screendump inside it (see docs/VM-TIGER.md).
+- QEMU VM (`scripts/shared.sh fleet-hosts.sh --role vm`): one claim via `pick-bench-host.sh --run`, deploy, smoke, bench and screendump inside it (see docs/VM-TIGER.md).
+- Issues: do not file or track GitHub issues or tickets. Fix obvious work in a commit or PR; record a fixed bug in BUGFIXES.md and a failed experiment in INCIDENTS.md; anything that needs Matt (a decision, a device check, a real-hardware test) goes in the session's final report.
 
 ## Where to look
 - Docs → `docs/README.md`
@@ -19,7 +20,6 @@ Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Ma
 - Bench → `docs/BUILD-OPERATIONS.md`
 - Tests → `docs/TESTS.md`
 - Release → `docs/RELEASE.md`
-- Tickets → `docs/TICKETS.md`
 - History → `BUGFIXES.md`, `INCIDENTS.md`, `docs/archive/`
 - VM → `docs/VM-TIGER.md`
 - Server → `SERVER.md`

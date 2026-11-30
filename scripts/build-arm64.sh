@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
-# build-arm64.sh - build the arm64 (Apple Silicon) slice.
+# build-arm64.sh - build the native arm64 (Apple Silicon) slice on this workstation.
 #
-# This one runs HERE, on the workstation, not on a remote build host. Unlike
-# ppc/x86_64 (scripts/build.sh), which cross-compile on old Intel minis, arm64
-# is native: this machine IS the only Apple Silicon Mac in the fleet
-# (old-mac-build-host docs/apple-silicon-arm64.md), so there is nothing to
-# cross-compile from and nowhere else to build it.
-#
-# Unlike ppc/x86_64, this slice deliberately tracks upstream Aleph One's
-# CURRENT engine and CURRENT dependency versions (alephone#17) -- there is no
-# ancient-toolchain or big-endian constraint here to pin anything back for.
-# Six deps, same as the other two slices, but modern ones: Homebrew for
-# boost/asio/freetype/libsndfile(+codec chain)/libpng, a from-source static
-# SDL2_ttf and openal-soft (Homebrew ships those as dylibs only, or with
-# extra transitive deps this port doesn't want), and the fleet's own pinned
-# SDL2 2.32.4 (~/oldmac/sdl2-arm64) -- Homebrew's own "sdl2" is keg-only,
-# shadowed by sdl2-compat, and using the fleet's already-verified build is
-# both simpler and consistent with every other port here.
+# Tracks upstream Aleph One and current dependency versions: Homebrew for
+# boost/asio/freetype/libsndfile/libpng, static SDL2_ttf and openal-soft built
+# from source, and the fleet-pinned SDL2 (~/oldmac/sdl2-arm64).
 #
 # usage: scripts/build-arm64.sh
 # post:  build/alephone-arm64 present, ad-hoc signed, arm64-only, and
@@ -25,7 +12,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "$REPO_ROOT/scripts/source-stamp.sh"
+# shellcheck source=/dev/null
+. "$("$REPO_ROOT/scripts/shared.sh" --resolve source-stamp.sh)"
 . "$REPO_ROOT/scripts/source-stamp-excludes.sh"
 
 if [ "$(uname -m)" != "arm64" ]; then
@@ -177,14 +165,14 @@ ensure_arm64_deps
 
 # ---------------------------------------------------------------------------
 # Build in an isolated tree, not the shared working directory. Two sessions
-# can be in this repo at once (CLAUDE.md: "Nothing arbitrates WORKING
-# TREES"); an in-place `./configure && make` would drop generated files
+# can be in this repo at once and nothing arbitrates working trees; an in-place `./configure && make` would drop generated files
 # (Makefile, config.status, *.o) into a tree another session may be editing.
 # Same isolation ppc/x86_64 get from rsync'ing to a separate directory on the
 # remote build host -- this is the local equivalent.
 BUILD_DIR="$HOME/oldmac/alephone/build-arm64"
 echo "[build-arm64] syncing source tree to $BUILD_DIR..."
 mkdir -p "$BUILD_DIR"
+# shellcheck disable=SC2046 # excludes are a deliberate word list
 rsync -az --delete $(source_stamp_rsync_excludes "$SOURCE_STAMP_EXCLUDES") \
 	"$REPO_ROOT/" "$BUILD_DIR/"
 _stamp_arm64="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
@@ -195,9 +183,11 @@ cd "$BUILD_DIR"
 # preserve autotools' dependency-order mtimes, so maintainer-mode rules can
 # decide configure.ac is newer than the generated configure/Makefile.in and
 # try to regenerate them with tools this run doesn't need.
-touch -t 202001010000 configure.ac acinclude.m4 $(find . -name '*.m4' -not -name aclocal.m4) $(find . -name Makefile.am)
+touch -t 202001010000 configure.ac acinclude.m4
+find . \( -name '*.m4' ! -name aclocal.m4 -o -name Makefile.am \) -exec touch -t 202001010000 {} +
 touch -t 202001020000 aclocal.m4
-touch -t 202001030000 configure config.h.in $(find . -name Makefile.in)
+touch -t 202001030000 configure config.h.in
+find . -name Makefile.in -exec touch -t 202001030000 {} +
 
 export CC=clang
 export CXX=clang++

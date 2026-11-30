@@ -12,7 +12,8 @@ This repo no longer carries copies of `pick-build-host.sh`, `pick-bench-host.sh`
 root) names the `old-mac-build-host` revision they're fetched from; run any of
 them as `scripts/shared.sh <name>.sh [args...]` (needs a sibling
 `../old-mac-build-host` checkout, or `OLDMAC_BUILDHOST_REPO` set). `source-stamp.sh`
-stays a real copy — it's sourced, not exec'd, so it can't go through the wrapper.
+is sourced, not exec'd: `. "$(scripts/shared.sh --resolve source-stamp.sh)"`. `fleet-hosts.sh`
+answers "which hosts" (`--cap`, `--role`, `--os`) from the private fleet table, so no script here names a machine.
 
 Two scripts need an explicit override every time, because they locate
 port-specific files relative to their OWN path, which is the pin's read-only

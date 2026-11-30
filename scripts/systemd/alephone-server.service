@@ -9,25 +9,9 @@ User=alephone
 Group=alephone
 WorkingDirectory=/opt/alephone-server
 
-# No console FIFO, unlike the sibling units in this fleet (q2ded.service,
-# quakespasm-server, ioq3ded, xash-server). That is not an oversight.
-#
-# standalone_hub_main.cpp's main loop never reads stdin, and StandaloneHub
-# (Source_Files/Network/StandaloneHub/) has no command-input path at all --
-# measured by reading both files in full, 2026-08-28 (alephone#9). Wiring a
-# FIFO open on fd 3 the way the other units do would look identical to a
-# working console while silently discarding everything written to it. That
-# is the exact false-success failure mode retro-server-infra's deploy
-# tooling was built to catch (see its dropins/README.md and bin/retro),
-# so it is left out on purpose. Do not add one without an engine change
-# behind it -- a real stdin command interface, or a scripted path through
-# the GUI-only "gatherer" handshake (see the README.txt this ships beside,
-# and SERVER.md in the source repo).
-#
-# This unit gets the process up, listening, and supervised. It does not
-# make the server self-sufficient: a real Aleph One client must still
-# connect as the gatherer and push map/physics/topology data before a match
-# starts. Nothing here can script that today.
+# No console FIFO: standalone_hub has no stdin command path (alephone#9), so a
+# FIFO would look like a working console and discard everything written to it.
+# A real client must still connect as gatherer before a match starts (SERVER.md).
 Environment=ALEPHONE_HUB_PORT=4226
 ExecStart=/bin/sh -c 'exec /opt/alephone-server/alephone-server "$ALEPHONE_HUB_PORT"'
 Restart=on-failure

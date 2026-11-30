@@ -14,12 +14,12 @@ Read the section that matches your symptom; build facts live in `.claude/rules/p
 - Treat any `std::locale`-facet call as suspect on PPC. A locale-free reimplementation per call site is the safe workaround (`scripts/patches/`).
 
 ## Build hosts are not interchangeable
-- PPC and Intel toolchains and deps (`/Users/mini/gcc14-ppc`, `~/oldmac/alephone/{ppc,intel}-deps`) exist only on `mini-intel`, not `mini-intel2`.
+- PPC and Intel toolchains and deps (~/gcc14-ppc, `~/oldmac/alephone/{ppc,intel}-deps`) exist only on the PPC builder, not the i386 builder.
 - A plain `./scripts/build.sh ppc` lands on whichever host is free and fails with `ln: .../include/SDL2: No such file`.
-- Use `BUILD_HOSTS=mini-intel`: it restricts the candidate list and still queues. `BUILD_HOST=` bypasses the lock (it hit a peer's build).
+- Use `BUILD_HOSTS=<PPC builder>`: it restricts the candidate list and still queues. `BUILD_HOST=` bypasses the lock (it hit a peer's build).
 
 ## Launch checks and remote capture
-- A "PASS" from process liveness at 6s and 10s is not proof: `imac-g5` showed alive while a reproducible SIGILL landed just after. Use the crash reporter (`~/Library/Logs/CrashReporter/*.crash` on 10.3-10.5, `DiagnosticReports/` from 10.6) or eyes on the screen.
+- A "PASS" from process liveness at 6s and 10s is not proof: a G5 iMac showed alive while a reproducible SIGILL landed just after. Use the crash reporter (`~/Library/Logs/CrashReporter/*.crash` on 10.3-10.5, `DiagnosticReports/` from 10.6) or eyes on the screen.
 - `ssh ... << 'EOF' </dev/null` replaces the heredoc: empty script, exit 0. Redirect stdin only on a backgrounded child inside the heredoc.
 - A backgrounded child inheriting ssh's fds stops ssh returning: `cmd < /dev/null > out 2>&1 &`.
 - Non-tty stdout is block-buffered, so a killed process loses its output: wrap in `script -q /dev/null <cmd>`.

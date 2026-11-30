@@ -3,6 +3,15 @@ name: CI-build
 on: [push, pull_request]
 
 jobs:
+  tooling:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Old-Mac tooling fixture tests
+        run: tests/test-tooling.sh
+      - name: shellcheck old-Mac tooling
+        run: shellcheck -S warning scripts/*.sh tests/test-tooling.sh
+
   linux:
     if: github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name !=

@@ -93,7 +93,7 @@ the dialog blind. Completing a gather needs either a human at a real display
 clicking through that dialog, or a GUI-automation/event-injection harness
 that does not currently exist anywhere in this codebase. Not attempting to
 build that harness now — out of scope for a smoke test, would need its own
-ticket if wanted.
+project if wanted.
 
 ## Left to do
 

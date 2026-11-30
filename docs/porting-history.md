@@ -240,7 +240,7 @@ Compile out, confirmed zero-cost:
       Minor fragility, not endian bit-rot: `OpenALManager.cpp:405` does
       `mapping_sdl_openal_format.at(obtained.format)` — if SDL's audio backend
       obtains a non-`SYS` format, `.at()` throws and audio init crashes instead of
-      falling back. Needs a real-hardware check before it's worth a ticket.
+      falling back. Needs a real-hardware check first.
       Pre-2015 code (wad/save/film I/O) was proven on PPC when it shipped and is
       exercised by `tests/replay_film_test.cpp`; the film oracle on real hardware
       remains the final proof.

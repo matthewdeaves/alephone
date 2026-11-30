@@ -22,10 +22,7 @@ if [ "$(uname -m)" != "arm64" ]; then
 	exit 1
 fi
 
-VMIN=11.0
-# 11.0, not lower: no arm64 Mac shipped before Big Sur, so anything lower
-# would only be a fiction (same reasoning old-mac-quakespasm's build-arm64.sh
-# uses for the same VMIN).
+VMIN=11.0   # no arm64 Mac shipped before Big Sur
 
 SDL_DIR="$HOME/oldmac/sdl2-arm64"
 DEPS="$HOME/oldmac/alephone-arm64-deps"
@@ -43,42 +40,12 @@ if [ ! -f "$SDL_DIR/lib/libSDL2-2.0.0.dylib" ]; then
 	exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# ensure_arm64_deps: build the two deps Homebrew can't provide in the shape
-# this port needs, once, and leave a marker so re-runs are instant.
-#
-# - SDL2_ttf: Homebrew's own build links against sdl2-compat (an SDL3 shim,
-#   not real SDL2) and pulls in harfbuzz. Built here from source instead,
-#   statically, against the fleet's own pinned SDL2 -- matching how ppc/
-#   x86_64 already do it (their DEPS/lib/libSDL2_ttf.a), just with modern
-#   source instead of an old pinned tarball.
-# - openal-soft: Homebrew ships it as a dylib only. Built here statically
-#   from the same upstream release Homebrew currently carries (1.25.2), so
-#   the arm64 slice needs no bundled OpenAL dylib at all, same invariant as
-#   ppc/x86_64.
-#
-#   That build needs one small source patch: Xcode 26 / clang 21's
-#   CoreAudioTypes.framework header trips openal-soft's own
-#   -Werror=function-effects check on coreaudio.cpp's inputProc lambdas
-#   ("attribute 'nonblocking' should not be added via type conversion") --
-#   a real upstream/SDK version mismatch (nothing in this codebase, or in
-#   openal-soft's actual behavior, is affected), not something to carry as
-#   a runtime workaround. Force HAVE_WFUNCTION_EFFECTS off in its
-#   CMakeLists.txt rather than fighting compiler-flag precedence: openal-
-#   soft's own CMakeLists appends -Werror=function-effects AFTER any
-#   CMAKE_CXX_FLAGS this script could pass, so -Wno-* flags from here lose.
-#
-# static-only/: a directory of symlinks to ONLY the .a of each Homebrew dep
-# this port also has a .dylib for (boost_filesystem, freetype, libsndfile,
-# libpng, and libsndfile's own codec chain: FLAC/vorbis/ogg/opus/mpg123/
-# mp3lame). Homebrew ships both forms side by side, and a bare -lname
-# resolves to whichever -L directory is searched first; putting ONLY the
-# static archive where the linker looks first is more reliable than fighting
-# per-package link-line ordering, and it's what keeps this slice down to a
-# single bundled dylib (SDL2) instead of pulling in a chain of Homebrew-
-# relative dylib paths that would crash-at-launch on any Mac without that
-# exact Homebrew layout -- precisely the class of bug alephone#5 already hit
-# once this fleet, for x86_64's SDL2.
+# ensure_arm64_deps: build the deps Homebrew can't give in the shape this port needs, once.
+# - SDL2_ttf static, against the pinned SDL2 (Homebrew's links the sdl2-compat shim).
+# - openal-soft static (Homebrew ships a dylib only), with HAVE_WFUNCTION_EFFECTS forced off:
+#   Xcode 26 CoreAudioTypes trips its -Werror=function-effects and -Wno flags lose to its CMakeLists.
+# - static-only/: symlinks to only the .a of each Homebrew dep, so a bare -lname cannot pick a
+#   dylib and the slice bundles just SDL2 (see BUGFIXES.md, 2026-09-28 arm64 entries).
 ensure_arm64_deps() {
 	mkdir -p "$DEPS/lib" "$DEPS/include" "$STATICONLY"
 
@@ -115,9 +82,7 @@ ensure_arm64_deps() {
 			-o "$_work/openal-soft-1.25.2.tar.gz"
 		tar xzf "$_work/openal-soft-1.25.2.tar.gz" -C "$_work"
 		_oal="$_work/openal-soft-1.25.2"
-		# See the block comment above: neutralise the coreaudio.cpp / clang 21
-		# function-effects false positive at its source (CMakeLists.txt), not
-		# via a compiler flag that a later target_compile_options would win over.
+		# Force HAVE_WFUNCTION_EFFECTS off (see ensure_arm64_deps header).
 		perl -0pi -e 's/check_cxx_compiler_flag\(-Wfunction-effects HAVE_WFUNCTION_EFFECTS\)\n\s*if\(HAVE_WFUNCTION_EFFECTS\)\n\s*list\(APPEND C_FLAGS \$<\$<COMPILE_LANGUAGE:CXX>:-Wfunction-effects>\)\n\s*endif\(\)/set(HAVE_WFUNCTION_EFFECTS FALSE)/' \
 			"$_oal/CMakeLists.txt"
 		cmake -S "$_oal" -B "$_oal/build" \
@@ -163,12 +128,7 @@ ensure_arm64_deps() {
 
 ensure_arm64_deps
 
-# ---------------------------------------------------------------------------
-# Build in an isolated tree, not the shared working directory. Two sessions
-# can be in this repo at once and nothing arbitrates working trees; an in-place `./configure && make` would drop generated files
-# (Makefile, config.status, *.o) into a tree another session may be editing.
-# Same isolation ppc/x86_64 get from rsync'ing to a separate directory on the
-# remote build host -- this is the local equivalent.
+# Build in a private copy so a concurrent session's tree is never touched.
 BUILD_DIR="$HOME/oldmac/alephone/build-arm64"
 echo "[build-arm64] syncing source tree to $BUILD_DIR..."
 mkdir -p "$BUILD_DIR"
@@ -179,10 +139,7 @@ _stamp_arm64="$(source_stamp_compute "$REPO_ROOT" "$SOURCE_STAMP_EXCLUDES")"
 
 cd "$BUILD_DIR"
 
-# Same mtime-ordering fix build.sh's ppc/x86_64 branches use: rsync does not
-# preserve autotools' dependency-order mtimes, so maintainer-mode rules can
-# decide configure.ac is newer than the generated configure/Makefile.in and
-# try to regenerate them with tools this run doesn't need.
+# rsync loses autotools' mtime order; restore it so make never tries to regenerate configure.
 touch -t 202001010000 configure.ac acinclude.m4
 find . \( -name '*.m4' ! -name aclocal.m4 -o -name Makefile.am \) -exec touch -t 202001010000 {} +
 touch -t 202001020000 aclocal.m4
@@ -192,22 +149,12 @@ find . -name Makefile.in -exec touch -t 202001030000 {} +
 export CC=clang
 export CXX=clang++
 export OBJCXX=clang++
-# Deliberately restrictive, not the Homebrew default: prevents configure from
-# silently auto-detecting whatever else happens to be installed system-wide
-# (this bit once already, mid-development -- libvorbis/libpng got picked up
-# uninvited via the default pkg-config path, each pulling in an absolute
-# /opt/homebrew/... dylib reference, the exact class of bug alephone#5 fixed
-# once already for x86_64/SDL2). Only the packages this port actually wants
-# are reachable via pkg-config at all.
+# Restrictive on purpose: only our own prefixes are visible, so configure cannot pick up Homebrew dylibs.
 export PKG_CONFIG_PATH="$DEPS/lib/pkgconfig:$SDL_DIR/lib/pkgconfig"
 
 COMMON_CFLAGS="-O2 -mmacosx-version-min=$VMIN"
 COMMON_CXXFLAGS="-O2 -std=c++17 -mmacosx-version-min=$VMIN"
-# -lc++ unconditionally: AX_BOOST_FILESYSTEM's own probe (not the
-# BOOST_FILESYSTEM_LIB override below) briefly puts the static
-# libboost_filesystem.a on the link line for later plain-C AC_CHECK_FUNCS
-# tests (e.g. snprintf); without libc++ already on LDFLAGS those C-mode
-# links fail on undefined C++ runtime symbols.
+# -lc++ always: the boost probe puts a static C++ lib on later plain-C link tests.
 COMMON_LDFLAGS="-mmacosx-version-min=$VMIN -L$STATICONLY -L$DEPS/lib -L$SDL_DIR/lib -L$BOOST/lib -lc++ -lobjc -framework Cocoa -framework CoreFoundation -framework ApplicationServices -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework Carbon -framework IOKit -Wl,-w"
 COMMON_CPPFLAGS="-I$DEPS/include -I$SDL_DIR/include -I$SDL_DIR/include/SDL2 -I$ASIO/include -I$FREETYPE/include/freetype2 -I$BOOST/include"
 
@@ -242,15 +189,7 @@ make -j"$(sysctl -n hw.ncpu)" > /tmp/alephone_arm64_build.log 2>&1 || { tail -60
 
 echo "[build] arm64 slice build succeeded: $(ls -la Source_Files/alephone)"
 
-# install_name_tool retarget happens HERE, on the thin arm64-only slice,
-# before lipo -- same reason x86_64 does it in build.sh: Apple's current
-# install_name_tool cannot parse the PPC cross-compiled slice's load
-# commands once it's part of a fat file ("malformed load command 0"), and a
-# fat file containing arm64 has its own version of this problem the other
-# direction (old-mac-build-host docs/apple-silicon-arm64.md: otool/
-# install_name_tool on Lion choke on any fat file with an arm64 member,
-# understood only by lipo, which just copies slices around blind). Editing
-# on the thin, single-arch file sidesteps both.
+# Retarget SDL2 on the thin slice, before lipo: install_name_tool chokes on fat files (docs/apple-silicon-arm64.md in the build host).
 install_name_tool -change "$SDL_DIR/lib/libSDL2-2.0.0.dylib" \
 	@executable_path/../Frameworks/libSDL2-2.0.0.dylib \
 	Source_Files/alephone

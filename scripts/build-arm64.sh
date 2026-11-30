@@ -201,7 +201,7 @@ echo "[configure] configuring alephone for arm64-apple-darwin (native)..."
     SDL_LIBS="-L$SDL_DIR/lib -lSDL2 -lobjc -framework Cocoa -framework Carbon -framework IOKit -framework CoreAudio -framework AudioToolbox -framework AudioUnit" \
     SDL_TTF_CFLAGS="-I$DEPS/include -I$DEPS/include/SDL2 -I$FREETYPE/include/freetype2 -D_THREAD_SAFE" \
     SDL_TTF_LIBS="$SDL_TTF_LIBS" \
-    ZLIB_CFLAGS="" \
+    ZLIB_CFLAGS="-DAO_ZLIB_PRESET=1" \
     ZLIB_LIBS="-lz" \
     SNDFILE_CFLAGS="-I$SNDFILE/include" \
     SNDFILE_LIBS="$SNDFILE_LIBS" \

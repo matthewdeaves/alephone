@@ -93,7 +93,7 @@ build_boost() {
 	( cd "$d" \
 		&& ./bootstrap.sh --with-toolset=clang --prefix="$DEPS" >/dev/null \
 		&& ./b2 -j"$JOBS" --prefix="$DEPS" --with-filesystem --with-system link=static variant=release \
-			threading=multi layout=system address-model=64 architecture=arm \
+			threading=multi --layout=system address-model=64 architecture=arm \
 			cxxflags="-std=c++17 -mmacosx-version-min=$VMIN" cflags="-mmacosx-version-min=$VMIN" \
 			linkflags="-mmacosx-version-min=$VMIN" install >/dev/null )
 }

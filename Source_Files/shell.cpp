@@ -78,6 +78,51 @@
 #include "TextStrings.h"
 
 #include <ctime>
+
+#if !defined(__WIN32__)
+#include <signal.h>
+#include <string.h>
+
+// SIGTERM, SIGINT and SIGHUP are a deferred quit request (old-mac fleet rule: one TERM
+// stops a game; nothing is torn down inside a signal handler). The handler only sets a
+// flag and chains to the handler that was there before (SDL's, which posts SDL_QUIT, so
+// the scenario chooser and modal dialogs still exit as they always did). The main loop
+// reads the flag: a game in progress ends without the "quit without saving?" dialog
+// (which would otherwise hold the process open forever), then the app quits.
+static volatile sig_atomic_t quit_signal_pending = 0;
+static const int quit_signals[3] = { SIGTERM, SIGINT, SIGHUP };
+static struct sigaction previous_quit_action[3];
+static struct sigaction our_quit_action;
+
+static void quit_signal_handler(int sig)
+{
+	quit_signal_pending = 1;
+	for (int i = 0; i < 3; ++i)
+	{
+		if (quit_signals[i] != sig)
+			continue;
+		const struct sigaction &prev = previous_quit_action[i];
+		if (!(prev.sa_flags & SA_SIGINFO) && prev.sa_handler != SIG_DFL && prev.sa_handler != SIG_IGN && prev.sa_handler != quit_signal_handler)
+			prev.sa_handler(sig);
+	}
+	// SDL 2.0.x re-arms its own handler with signal() inside it; put ours back.
+	sigaction(sig, &our_quit_action, NULL);
+}
+
+static void install_quit_signal_handlers()
+{
+	memset(&our_quit_action, 0, sizeof our_quit_action);
+	our_quit_action.sa_handler = quit_signal_handler;
+	sigemptyset(&our_quit_action.sa_mask);
+	for (int i = 0; i < 3; ++i)
+		sigaction(quit_signals[i], &our_quit_action, &previous_quit_action[i]);
+}
+
+static bool quit_signal_received() { return quit_signal_pending != 0; }
+#else
+static void install_quit_signal_handlers() {}
+static bool quit_signal_received() { return false; }
+#endif
 #include <exception>
 #include <algorithm>
 #include <vector>
@@ -265,6 +310,9 @@ void initialize_application(void)
 #if defined(HAVE_SDL_IMAGE)
 	IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
 #endif
+	// After SDL_Init, so SDL's TERM/INT handler is the one we chain to
+	install_quit_signal_handlers();
+
 	// We only want text input events at specific times
 	SDL_StopTextInput();
 	
@@ -731,6 +779,19 @@ void main_event_loop(void)
 	short game_state;
 
 	while ((game_state = get_game_state()) != _quit_game) {
+		if (quit_signal_received())
+		{
+			// Deferred quit (see quit_signal_handler): end a running game without
+			// asking, then quit from the next state that can.
+			if (game_state == _game_in_progress)
+				set_game_state(_close_game);
+			else if (game_state != _change_level && game_state != _close_game &&
+					 game_state != _revert_game && game_state != _switch_demo)
+				set_game_state(_quit_game);
+			game_state = get_game_state();
+			if (game_state == _quit_game)
+				break;
+		}
 		uint64_t cur_time = machine_tick_count();
 		bool yield_time = false;
 		bool poll_event = false;
@@ -1472,7 +1533,9 @@ static void process_event(const SDL_Event &event)
 		break;
 		
 	case SDL_QUIT:
-		if (get_game_state() == _game_in_progress)
+		if (get_game_state() == _game_in_progress && quit_signal_received())
+			set_game_state(_close_game);	// a signal's quit never asks (main_event_loop)
+		else if (get_game_state() == _game_in_progress)
 			do_menu_item_command(mGame, iQuitGame, false);
 		else
 			set_game_state(_quit_game);

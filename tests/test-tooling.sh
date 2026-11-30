@@ -204,6 +204,39 @@ bad_pins=$(. "$ROOT/scripts/arm64-pins.sh"; for e in "${ARM64_PINS[@]}" "$SNDFIL
 # Public repo: no machine names or user paths in the tooling.
 if grep -nE '/Users/[a-z]|mini-[a-z]|imac-[0-9a-z]' "$ROOT"/scripts/*.sh "$ROOT"/scripts/dmg-port.conf | grep -v 'scripts/shared.sh'; then bad "no machine names in scripts"; else ok "no machine names in scripts"; fi
 
+# Deferred quit on TERM/INT/HUP (Source_Files/shell.cpp): the handler only sets a flag and
+# chains to the previous (SDL's) handler; repeats are harmless; the main loop reads the flag.
+SH="$ROOT/Source_Files/shell.cpp"
+CXX=$(command -v c++ || command -v g++ || command -v clang++ || true)
+if [ -z "$CXX" ]; then skip "deferred-quit harness (no host C++ compiler)"
+else
+	sed -n '/^#if !defined(__WIN32__)$/,/^#else$/p' "$SH" | sed '1d;$d' > "$TMP/quitsig.inc"
+	cat > "$TMP/quitsig.cpp" <<'CPP'
+#include <stdio.h>
+#include "quitsig.inc"
+static volatile sig_atomic_t prev_calls = 0;
+static void prev_handler(int) { prev_calls = prev_calls + 1; signal(SIGTERM, prev_handler); }
+int main() {
+	signal(SIGTERM, prev_handler); signal(SIGINT, prev_handler);   /* SDL's two; HUP stays default */
+	install_quit_signal_handlers();
+	if (quit_signal_received()) return 1;
+	raise(SIGHUP); if (!quit_signal_received() || prev_calls != 0) return 2;
+	quit_signal_pending = 0; raise(SIGTERM); if (!quit_signal_received() || prev_calls != 1) return 3;
+	raise(SIGTERM); raise(SIGINT); if (prev_calls != 3) return 4;   /* ours still armed after SDL re-arms */
+	return 0;
+}
+CPP
+	if "$CXX" -Wall -Werror -o "$TMP/quitsig" -I"$TMP" "$TMP/quitsig.cpp" 2>"$TMP/quitsig.err" && "$TMP/quitsig"; then
+		ok "TERM/INT/HUP set the deferred-quit flag, chain to the previous handler, stay armed"
+	else bad "deferred-quit harness rc=$? $(head -3 "$TMP/quitsig.err")"; fi
+fi
+body=$(sed -n '/^static void quit_signal_handler/,/^}/p' "$SH")
+if grep -qE 'exit *\(|SDL_|printf|malloc|set_game_state|shutdown' <<<"$body"; then bad "quit signal handler does teardown"
+else ok "quit signal handler is flag-and-chain only"; fi
+grep -q 'install_quit_signal_handlers();' "$SH" && grep -q 'if (quit_signal_received())' "$SH" \
+	&& ok "handlers installed and polled by the main loop" || bad "deferred-quit wiring missing"
+
+
 # Public repo: no fleet host name or LAN address anywhere in the tracked tree
 # (paths or contents). Machines are named by hardware role (g4-mini-tiger,
 # g5-imac, ...); the real alias lives in old-mac-build-host's private fleet

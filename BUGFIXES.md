@@ -4,6 +4,9 @@ Search by date or keyword; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## 2026-11-30 TERM/INT/HUP: deferred quit, never the "quit without saving?" dialog
+Fleet rule (one TERM stops a game, never KILL a GL game on a PowerPC Mac) needs every game to quit on one TERM. Aleph One relied on SDL's TERM/INT handler posting SDL_QUIT: the scenario chooser and menus quit, but in a single-player game SDL_QUIT opens the "quit without saving?" dialog, so a TERMed game stayed up for good and HUP (no SDL handler) killed it with no teardown. Fix in Source_Files/shell.cpp: TERM/INT/HUP handlers only set a flag and chain to SDL's handler (re-armed, since SDL 2.0.3 re-installs its own with signal()); main_event_loop ends a game in progress with _close_game (no dialog) and then quits. Probe before the fix: v1.2.1 at the chooser on a Tiger G4 quit on one TERM. Test: tests/test-tooling.sh compiles the handler block.
+
 ## package-dmg.sh history (moved from comments)
 alephone#9: a bare `git describe` named a client DMG after the server-v1.0.0 tag on the same commit; `--match 'release-*' --match 'v[0-9]*'` fixes it (2026-08-28).
 alephone#13: one Aleph One.app, not three; the icon is copied under its own filename because "Aleph One.icns" no longer matched CFBundleIconFile "AlephOne.icns" and Finder showed the blank icon.

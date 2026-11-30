@@ -1,7 +1,7 @@
 Aleph One — Marathon 1, 2, & Infinity for Mac OS X
 
 On macOS 10.12+ (incl. Apple Silicon), if the game cannot find its data or will not open, run "Fix Launch Problems.command" (in the Aleph One folder) once.
-Controls: see CONTROLS.txt on this disk image.
+Controls: see CONTROLS.txt in the Aleph One folder.
 
 Universal Fat Binary spanning PowerPC (10.3.9 Panther / 10.4 Tiger / 10.5 Leopard), Intel (10.4 through 10.7+) and Apple Silicon (11+).
 
@@ -45,4 +45,4 @@ DISPLAY
 -------
 Aleph One starts fullscreen at the desktop's current resolution (no display
 mode switch). Cmd-Return or Alt-Enter toggles windowed mode. Controls: see
-CONTROLS.txt on this disk image.
+CONTROLS.txt in the Aleph One folder.

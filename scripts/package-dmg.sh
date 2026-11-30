@@ -303,7 +303,8 @@ rsync -a --exclude='.git' "$MARATHON_INFINITY_DATA/" "$STAGE_DIR/Aleph One/Scena
 
 # Add README
 cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/README.txt"
-[ ! -f "$REPO_ROOT/docs/CONTROLS.md" ] || cp "$REPO_ROOT/docs/CONTROLS.md" "$STAGE_DIR/CONTROLS.txt"
+cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/Aleph One/README.txt"
+[ ! -f "$REPO_ROOT/docs/CONTROLS.md" ] || cp "$REPO_ROOT/docs/CONTROLS.md" "$STAGE_DIR/Aleph One/CONTROLS.txt"
 
 # The DMG itself is quarantined by Safari, so the strip below cannot help a real
 # download; ship a self-contained double-click fix inside the "Aleph One" folder

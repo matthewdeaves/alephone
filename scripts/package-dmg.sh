@@ -302,129 +302,13 @@ rsync -a --exclude='.git' "$MARATHON_2_DATA/" "$STAGE_DIR/Aleph One/Scenarios/Ma
 rsync -a --exclude='.git' "$MARATHON_INFINITY_DATA/" "$STAGE_DIR/Aleph One/Scenarios/Marathon Infinity/"
 
 # Add README
-cat > "$STAGE_DIR/README.txt" << 'EOF'
-Aleph One — Marathon 1, 2, & Infinity for Mac OS X
-Universal Fat Binary spanning PowerPC (10.3.9 Panther / 10.4 Tiger / 10.5 Leopard) and Intel (10.4 through 10.7+).
-
-Running the games:
-  - Drag the "Aleph One" folder to your Desktop or Applications folder.
-  - Double-click Aleph One.app. A scenario picker shows Marathon, Marathon 2,
-    and Marathon Infinity -- pick one to play. Each remembers its own saved
-    games and preferences separately.
-
-If Aleph One.app shows an error about 'Map', 'Shapes', 'Images' and
-'Sounds', or does nothing at all when double-clicked:
-  - Open the "Aleph One" folder and double-click "Fix Launch Problems.command"
-    once. It opens a Terminal window, fixes the download flag macOS puts on
-    software from the internet, and closes when done. Then try
-    Aleph One.app again.
-  - This only needs running once per copy of the game.
-  - Only needed on OS X 10.7 (Lion) or later -- older Macs (Panther, Tiger,
-    Leopard, Snow Leopard) don't have this download-flag feature at all, so
-    Aleph One.app should just launch directly there.
-EOF
+cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/README.txt"
+[ ! -f "$REPO_ROOT/docs/CONTROLS.md" ] || cp "$REPO_ROOT/docs/CONTROLS.md" "$STAGE_DIR/CONTROLS.txt"
 
 # The DMG itself is quarantined by Safari, so the strip below cannot help a real
 # download; ship a self-contained double-click fix inside the "Aleph One" folder
 # (BUGFIXES.md, alephone#5).
-cat > "$STAGE_DIR/Aleph One/Fix Launch Problems.command" << 'FIXEOF'
-#!/bin/sh
-# Fix Launch Problems.command - clears the macOS "downloaded from the
-# internet" flag that can make Aleph One.app launch cut off from its own
-# data files (see the README's "If Aleph One.app shows an error" section).
-# Safe to run more than once; does nothing if there is nothing to fix.
-# Self-contained on purpose: it must survive a single-folder drag (package-dmg.sh).
-#
-# Gatekeeper and download quarantine do not exist before 10.7, so on older Macs say so and stop.
-set -eu
-cd "$(dirname "$0")"
-
-OS_VERSION="$(sw_vers -productVersion 2>/dev/null || echo 0.0)"
-OS_MAJOR="$(echo "$OS_VERSION" | cut -d. -f1)"
-OS_MINOR="$(echo "$OS_VERSION" | cut -d. -f2)"
-case "$OS_MAJOR" in ''|*[!0-9]*) OS_MAJOR=0 ;; esac
-case "$OS_MINOR" in ''|*[!0-9]*) OS_MINOR=0 ;; esac
-HAS_GATEKEEPER=0
-if [ "$OS_MAJOR" -gt 10 ]; then
-	HAS_GATEKEEPER=1
-elif [ "$OS_MAJOR" -eq 10 ] && [ "$OS_MINOR" -ge 7 ]; then
-	HAS_GATEKEEPER=1
-fi
-if [ "$HAS_GATEKEEPER" = 0 ]; then
-	echo "This Mac is running macOS $OS_VERSION."
-	echo "Gatekeeper and the download-flag feature this tool clears were"
-	echo "introduced in OS X 10.7 (Lion) -- this Mac doesn't have them, so"
-	echo "there's nothing here for this tool to fix."
-	echo
-	echo "Just double-click Aleph One.app directly."
-	echo
-	printf 'Press Return to close this window...'
-	read -r _
-	exit 0
-fi
-
-echo "Fixing Aleph One's launch flags..."
-echo
-if [ ! -e "Aleph One.app" ]; then
-	echo "Couldn't find Aleph One.app next to this script."
-	echo "Keep this file inside the 'Aleph One' folder and try again."
-	echo
-	printf 'Press Return to close this window...'
-	read -r _
-	exit 1
-fi
-
-TARGET="."
-
-# Presence check trusted only via -l's printed output (see
-# clear-launch-quarantine.sh): xattr's own exit codes lie about presence on
-# more than one xattr build encountered on this fleet.
-has_quarantine() { xattr -l "$1" 2>/dev/null | grep -q '^com\.apple\.quarantine:'; }
-
-had_flag=0
-find "$TARGET" 2>/dev/null | while IFS= read -r f; do
-	has_quarantine "$f" && echo found
-done | grep -q found && had_flag=1
-
-# Fast recursive form first (modern xattr); fall back to a manual walk with
-# non-recursive -d per file for older xattr builds (no -r flag at all on
-# some OS versions still in the fleet) that would otherwise just print
-# usage and do nothing.
-# Per-file xattr -d exits non-zero when the flag is absent, so success is
-# judged by re-scanning, not by exit codes.
-xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || :
-find "$TARGET" 2>/dev/null | while IFS= read -r f; do
-	xattr -d com.apple.quarantine "$f" >/dev/null 2>&1 || :
-done
-if find "$TARGET" 2>/dev/null | while IFS= read -r f; do
-	has_quarantine "$f" && echo left
-done | grep -q left; then
-	echo "package-dmg.sh: could not clear the download flag on $TARGET" >&2
-	exit 1
-fi
-
-if [ "$had_flag" = 1 ]; then
-	echo "Cleared the download flag."
-else
-	echo "Nothing to fix -- no download flag was set."
-fi
-
-# Force LaunchServices to re-register the app: a stale registration can
-# make Finder open the wrong copy, independent of the quarantine flag.
-LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-if [ -x "$LSREGISTER" ]; then
-	find "$TARGET" -maxdepth 4 -iname "*.app" -print 2>/dev/null | while IFS= read -r a; do
-		[ -n "$a" ] || continue
-		"$LSREGISTER" -f "$a" >/dev/null 2>&1 || true
-	done
-fi
-
-echo
-echo "Done. Close this window, then double-click Aleph One.app again."
-echo
-printf 'Press Return to close this window...'
-read -r _
-FIXEOF
+cp "$REPO_ROOT/scripts/bundle/Fix-Launch-Problems.command" "$STAGE_DIR/Aleph One/Fix Launch Problems.command"
 chmod +x "$STAGE_DIR/Aleph One/Fix Launch Problems.command"
 
 # Defense in depth: strip quarantine from the whole staged tree (scenario

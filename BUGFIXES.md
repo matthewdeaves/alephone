@@ -4,6 +4,10 @@ Search by date or keyword; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## 2026-11-30 App Translocation: kPathDefaultData pointed into the translocated mount
+kPathDefaultData (the .app's parent, where the DMG puts Marathon and Scenarios/) came from CFBundleCopyBundleURL; on 10.12+ a quarantined, never-Finder-moved app runs from a read-only .../AppTranslocation/<uuid>/d holding only the .app, so the data was missing until Fix Launch Problems.command was run.
+Fix: cspaths_darwin.cpp maps the bundle URL back with SecTranslocateIsTranslocatedURL / SecTranslocateCreateOriginalPathForURL (dlsym, no-op on the PowerPC/Intel SDKs); unresolved, it tries ~/Library/Application Support/Aleph One and /Applications/Aleph One (Shapes present), else a CoreFoundation notice names the fix. Compile-checked against the 10.3.9 SDK; the 10.12+ path needs a quarantined launch on modern macOS (pending).
+
 ## 2026-11-30 TERM/INT/HUP: deferred quit, never the "quit without saving?" dialog
 Fleet rule (one TERM stops a game, never KILL a GL game on a PowerPC Mac) needs every game to quit on one TERM. Aleph One relied on SDL's TERM/INT handler posting SDL_QUIT: the scenario chooser and menus quit, but in a single-player game SDL_QUIT opens the "quit without saving?" dialog, so a TERMed game stayed up for good and HUP (no SDL handler) killed it with no teardown. Fix in Source_Files/shell.cpp: TERM/INT/HUP handlers only set a flag and chain to SDL's handler (re-armed, since SDL 2.0.3 re-installs its own with signal()); main_event_loop ends a game in progress with _close_game (no dialog) and then quits. Probe before the fix: v1.2.1 at the chooser on a Tiger G4 quit on one TERM. Test: tests/test-tooling.sh compiles the handler block.
 

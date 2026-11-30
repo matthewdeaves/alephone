@@ -8,12 +8,16 @@
 # usage: scripts/build-arm64.sh
 # post:  build/alephone-arm64 present, ad-hoc signed, arm64-only, and
 #        build/deps-arm64/libSDL2-2.0.0.dylib for package-dmg.sh to bundle.
+# env:   ALEPHONE_ARM64_VENDOR=<dir> ALEPHONE_ARM64_PREFIX=<dir> builds every dependency
+#        from the pinned tarballs in <dir> (build-deps-arm64.sh) instead of using Homebrew:
+#        the leased-VM route, offline (arm64-lease.sh). ALEPHONE_SOURCE_STAMP_SH names a
+#        copy of source-stamp.sh when there is no sibling build-host checkout.
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-. "$("$REPO_ROOT/scripts/shared.sh" --resolve source-stamp.sh)"
+. "${ALEPHONE_SOURCE_STAMP_SH:-$("$REPO_ROOT/scripts/shared.sh" --resolve source-stamp.sh)}"
 . "$REPO_ROOT/scripts/source-stamp-excludes.sh"
 
 if [ "$(uname -m)" != "arm64" ]; then
@@ -24,13 +28,35 @@ fi
 
 VMIN=11.0   # no arm64 Mac shipped before Big Sur
 
-SDL_DIR="$HOME/oldmac/sdl2-arm64"
-DEPS="$HOME/oldmac/alephone-arm64-deps"
-STATICONLY="$DEPS/static-only"
-BOOST="$(brew --prefix boost)"
-ASIO="$(brew --prefix asio)"
-FREETYPE="$(brew --prefix freetype)"
-SNDFILE="$(brew --prefix libsndfile)"
+VENDOR="${ALEPHONE_ARM64_VENDOR:-}"
+if [ -n "$VENDOR" ]; then
+	# Leased VM: no Homebrew, everything under the prefix the caller wipes.
+	PREFIX="${ALEPHONE_ARM64_PREFIX:?set ALEPHONE_ARM64_PREFIX with ALEPHONE_ARM64_VENDOR}"
+	"$REPO_ROOT/scripts/build-deps-arm64.sh"
+	SDL_DIR="$PREFIX/sdl2"
+	DEPS="$PREFIX/deps"
+	STATICONLY="$DEPS/lib"
+	BOOST="$DEPS"
+	ASIO="$DEPS"
+	FREETYPE="$DEPS"
+	SNDFILE="$DEPS"
+	BUILD_DIR="$PREFIX/build-arm64"
+	LOG_DIR="$PREFIX"
+	SDL_TTF_LIBS="-L$DEPS/lib -lSDL2_ttf -lfreetype"
+	SNDFILE_LIBS="-L$STATICONLY -lsndfile"
+else
+	SDL_DIR="$HOME/oldmac/sdl2-arm64"
+	DEPS="$HOME/oldmac/alephone-arm64-deps"
+	STATICONLY="$DEPS/static-only"
+	BOOST="$(brew --prefix boost)"
+	ASIO="$(brew --prefix asio)"
+	FREETYPE="$(brew --prefix freetype)"
+	SNDFILE="$(brew --prefix libsndfile)"
+	BUILD_DIR="$HOME/oldmac/alephone/build-arm64"
+	LOG_DIR=/tmp
+	SDL_TTF_LIBS="-L$DEPS/lib -lSDL2_ttf -L$STATICONLY -lfreetype -lpng -lbz2"
+	SNDFILE_LIBS="-L$STATICONLY -lsndfile -lFLAC -lvorbis -lvorbisenc -logg -lopus -lmpg123 -lmp3lame"
+fi
 
 if [ ! -f "$SDL_DIR/lib/libSDL2-2.0.0.dylib" ]; then
 	echo "build-arm64.sh: $SDL_DIR not found." >&2
@@ -126,10 +152,9 @@ ensure_arm64_deps() {
 	ln -sf "$(brew --prefix libpng)/lib/libpng16.a" "$STATICONLY/libpng.a"
 }
 
-ensure_arm64_deps
+[ -n "$VENDOR" ] || ensure_arm64_deps
 
 # Build in a private copy so a concurrent session's tree is never touched.
-BUILD_DIR="$HOME/oldmac/alephone/build-arm64"
 echo "[build-arm64] syncing source tree to $BUILD_DIR..."
 mkdir -p "$BUILD_DIR"
 # shellcheck disable=SC2046 # excludes are a deliberate word list
@@ -175,17 +200,17 @@ echo "[configure] configuring alephone for arm64-apple-darwin (native)..."
     SDL_CFLAGS="-I$SDL_DIR/include -I$SDL_DIR/include/SDL2 -D_THREAD_SAFE" \
     SDL_LIBS="-L$SDL_DIR/lib -lSDL2 -lobjc -framework Cocoa -framework Carbon -framework IOKit -framework CoreAudio -framework AudioToolbox -framework AudioUnit" \
     SDL_TTF_CFLAGS="-I$DEPS/include -I$DEPS/include/SDL2 -I$FREETYPE/include/freetype2 -D_THREAD_SAFE" \
-    SDL_TTF_LIBS="-L$DEPS/lib -lSDL2_ttf -L$STATICONLY -lfreetype -lpng -lbz2" \
+    SDL_TTF_LIBS="$SDL_TTF_LIBS" \
     ZLIB_CFLAGS="" \
     ZLIB_LIBS="-lz" \
     SNDFILE_CFLAGS="-I$SNDFILE/include" \
-    SNDFILE_LIBS="-L$STATICONLY -lsndfile -lFLAC -lvorbis -lvorbisenc -logg -lopus -lmpg123 -lmp3lame" \
+    SNDFILE_LIBS="$SNDFILE_LIBS" \
     OPENAL_CFLAGS="-I$DEPS/include -I$DEPS/include/AL" \
     OPENAL_LIBS="-L$DEPS/lib -lopenal" \
-    > /tmp/alephone_arm64_config.log 2>&1 || { tail -60 /tmp/alephone_arm64_config.log; exit 1; }
+    > "$LOG_DIR/alephone_arm64_config.log" 2>&1 || { tail -60 "$LOG_DIR/alephone_arm64_config.log"; exit 1; }
 
 echo "[build] running make -j$(sysctl -n hw.ncpu)..."
-make -j"$(sysctl -n hw.ncpu)" > /tmp/alephone_arm64_build.log 2>&1 || { tail -60 /tmp/alephone_arm64_build.log; exit 1; }
+make -j"$(sysctl -n hw.ncpu)" > "$LOG_DIR/alephone_arm64_build.log" 2>&1 || { tail -60 "$LOG_DIR/alephone_arm64_build.log"; exit 1; }
 
 echo "[build] arm64 slice build succeeded: $(ls -la Source_Files/alephone)"
 

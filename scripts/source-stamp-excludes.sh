@@ -25,4 +25,5 @@ arm64-pins.sh
 build-arm64.sh
 build-deps-arm64.sh
 gen-autotools.sh
-test-tooling.sh'
+test-tooling.sh
+package-dmg.sh'

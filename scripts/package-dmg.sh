@@ -3,6 +3,10 @@
 # (built-in scenario chooser picks between them) and a DMG
 # usage: scripts/package-dmg.sh
 # output: dist/Marathon-OldMac.dmg
+# env:    ALEPHONE_DMG_HOST=<Tiger PowerPC Mac>  run hdiutil there (a Linux box has none): the staged
+#           image is rsynced over, packaged, checked byte for byte against the stage, fetched back
+#         ALEPHONE_UNSIGNED=1  skip ad-hoc signing when there is no codesign (candidate DMGs that
+#           carry no arm64 slice; Intel and PowerPC code runs unsigned)
 
 set -euo pipefail
 
@@ -192,7 +196,10 @@ sign_bundle() {
 	: > "$LOG"
 	# codesign rejects a quarantined tree. Shared primitive, pinned via shared.sh.
 	"$REPO_ROOT/scripts/shared.sh" clear-launch-quarantine.sh "$APP_DIR"
-	if [ "$BIN_HAS_PPC" = 1 ]; then
+	if [ "${ALEPHONE_UNSIGNED:-0}" = 1 ]; then
+		case " $BIN_ARCHS " in *" arm64 "*) echo "package-dmg.sh: ALEPHONE_UNSIGNED=1 with an arm64 slice would not launch on Apple Silicon" >&2; exit 1 ;; esac
+		echo "[package] WARNING: ALEPHONE_UNSIGNED=1, shipping unsigned (no arm64 slice, so it still runs)" >&2
+	elif [ "$BIN_HAS_PPC" = 1 ]; then
 		# Signing the whole bundle would add LC_CODE_SIGNATURE to the ppc candidate.
 		sign_non_ppc_slices "$APP_DIR/Contents/MacOS/$EXEC_NAME" "$LOG" || exit 1
 	elif codesign --force --deep -s - "$APP_DIR" 2>"$LOG"; then
@@ -202,6 +209,54 @@ sign_bundle() {
 		cat "$LOG" >&2
 		exit 1
 	fi
+}
+
+md5_local() { { md5sum "$1" 2>/dev/null || md5 -r "$1"; } | cut -d" " -f1; }
+
+# make_dmg_remote HOST: package $STAGE_DIR on a Tiger PowerPC Mac and fetch the image. The app's
+# Finder bundle bit is set there (rsync -a drops it), then the mounted image's binary is hashed
+# against the stage and the fetched file against the remote one; three tries.
+make_dmg_remote() {
+	local host="$1" ssh_opts="-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
+	local remote="/tmp/alephone-dmg-$$" want got rsync_extra="" attempt remote_md5 local_md5
+	local rel="Aleph One/Aleph One.app/Contents/MacOS/Aleph One"
+	# shellcheck disable=SC2086 # ssh_opts is a word list
+	case "$(ssh $ssh_opts "$host" 'rsync --version 2>/dev/null | head -1')" in
+		*"version 2."*) rsync_extra="--protocol=29" ;;
+	esac
+	want="$(md5_local "$STAGE_DIR/$rel")"
+	for attempt in 1 2 3; do
+		echo "[package] attempt $attempt/3: packaging on $host"
+		# shellcheck disable=SC2086
+		ssh $ssh_opts "$host" "rm -rf '$remote' && mkdir -p '$remote'" &&
+		rsync -a $rsync_extra -e "ssh $ssh_opts" "$STAGE_DIR/" "$host:$remote/img/" &&
+		ssh $ssh_opts "$host" "/Developer/Tools/SetFile -a B '$remote/img/Aleph One/Aleph One.app'; \
+			hdiutil create -volname 'Marathon Games' -srcfolder '$remote/img' -ov -format UDZO -fs HFS+ -layout SPUD '$remote/out.dmg' && \
+			hdiutil verify '$remote/out.dmg' >/dev/null" || continue
+		# attach without -mountpoint (Tiger lacks it); read device and mount point from the output
+		# shellcheck disable=SC2086
+		got="$(ssh $ssh_opts "$host" bash -s "$remote" <<'REMOTE_EOF'
+OUT=$(hdiutil attach -nobrowse -readonly "$1/out.dmg" 2>/dev/null) || exit 7
+DEV=$(echo "$OUT" | awk 'NR==1 {print $1}')
+MP=$(echo "$OUT" | sed -n 's|^.*[[:space:]]\(/Volumes/.*\)$|\1|p' | tail -n 1)
+[ -n "$DEV" ] && [ -n "$MP" ] || exit 7
+md5 "$MP/Aleph One/Aleph One.app/Contents/MacOS/Aleph One" 2>/dev/null | awk '{print $NF}'
+hdiutil detach "$DEV" >/dev/null 2>&1 || hdiutil detach -force "$DEV" >/dev/null 2>&1 || true
+REMOTE_EOF
+		)" || got=""
+		[ "$got" = "$want" ] || { echo "[package] image holds '$got', stage has '$want'; retrying" >&2; continue; }
+		# shellcheck disable=SC2086
+		scp $ssh_opts -q "$host:$remote/out.dmg" "$DMG_PATH" || continue
+		# shellcheck disable=SC2086
+		remote_md5="$(ssh $ssh_opts "$host" "md5 '$remote/out.dmg' | awk '{print \$NF}'")"
+		local_md5="$(md5_local "$DMG_PATH")"
+		# shellcheck disable=SC2086
+		ssh $ssh_opts "$host" "rm -rf '$remote'" 2>/dev/null || true
+		[ "$remote_md5" = "$local_md5" ] && { echo "[package] verified: the binary inside the image matches the stage"; return 0; }
+		echo "[package] fetched image differs from the remote one; retrying" >&2
+	done
+	echo "package-dmg.sh: no clean image from $host after 3 tries" >&2
+	exit 1
 }
 
 create_app_bundle() {
@@ -380,12 +435,16 @@ echo "[2/2] Creating DMG disk image..."
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 rm -f "$DMG_PATH"
 # -layout SPUD: Panther cannot mount hdiutil's default GPT image (BUGFIXES.md).
-hdiutil create -volname "Marathon Games" \
-	-srcfolder "$STAGE_DIR" \
-	-ov -format UDZO \
-	-fs HFS+ \
-	-layout SPUD \
-	"$DMG_PATH"
+if [ -n "${ALEPHONE_DMG_HOST:-}" ]; then
+	make_dmg_remote "$ALEPHONE_DMG_HOST"
+else
+	hdiutil create -volname "Marathon Games" \
+		-srcfolder "$STAGE_DIR" \
+		-ov -format UDZO \
+		-fs HFS+ \
+		-layout SPUD \
+		"$DMG_PATH"
+fi
 
 echo "================================================================"
 echo "DMG successfully created:"

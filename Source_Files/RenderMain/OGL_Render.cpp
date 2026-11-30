@@ -560,7 +560,7 @@ bool OGL_StartRun()
 		// TextureManager::Setup() call failed silently for the rest of the
 		// process (CBTSList == NULL), which is exactly the "world renders
 		// solid black, HUD partially fails too" symptom on FBO-less
-		// hardware (measured: ATI Radeon 9200/RV280, mini-g4).
+		// hardware (measured: ATI Radeon 9200/RV280, g4-mini-tiger).
 		//
 		// git history explains why: the ORIGINAL 2015 version of this
 		// check (fe11f93e) did not hard-fail here at all -- on missing FBO
@@ -1223,7 +1223,7 @@ struct ExtendedVertexData
 	// alephone#14: was GLdouble. This classic (fixed-function) path sat
 	// dormant, unexercised, from 2009 (commit c37232bc, shader renderer
 	// became the only wired-up path) until it was reconnected today
-	// (c7024dcc). On real hardware (mini-g4, ATI Radeon 9200) the result
+	// (c7024dcc). On real hardware (g4-mini-tiger, ATI Radeon 9200) the result
 	// was a black in-game view with the HUD and 2D splash screen (a
 	// different render path) both rendering fine -- narrowing it to
 	// world-geometry vertex submission specifically. GL_DOUBLE vertex

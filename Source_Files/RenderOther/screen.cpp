@@ -133,7 +133,7 @@ static bool use_classic_ogl = false;    // alephone#12: no GLSL, but a real GL c
 //           except a host forced into classic mode by the alephone#16
 //           GLSL-software-fallback workaround whose GL context reports FBO
 //           anyway (classic_fbo_bump below): alephone#45 heavy-scene
-//           bench-evidence (build-host#104, Marathon 2 L05, imac-g5,
+//           bench-evidence (build-host#104, Marathon 2 L05, g5-imac,
 //           R300-class GPU) measured a worst observed frame of 31.1ms at
 //           fps_target 60, comfortably inside the 25fps floor, so the same
 //           FBO signal the tier >=1 check below already trusts gets it the
@@ -1076,7 +1076,7 @@ static void change_screen_mode(int width, int height, int depth, bool nogl, bool
 		// GPU in every Core Solo/Duo Mac and the early Core 2 minis) is
 		// the second confirmed card. It advertises the GLSL extensions but
 		// has no hardware vertex shaders. Interleaved film replays on
-		// mini-intel (Lion, 800x600, uncapped, 2 rounds, both x86_64 and
+		// intel-mini-lion (Lion, 800x600, uncapped, 2 rounds, both x86_64 and
 		// i386): shader 0.6-1.8 fps with 0.9-1.8 s frames, classic
 		// 6.8-6.9 fps with ~150 ms frames. Both confirmed cards report a
 		// pre-2.0 GL core with GLSL only as extensions; whether that rule
@@ -1084,7 +1084,7 @@ static void change_screen_mode(int width, int height, int depth, bool nogl, bool
 		//
 		// alephone#47, 2026-09-27: Radeon 9700 (R300, the same silicon
 		// family as the 9600/RV351 above) is the third confirmed card, this
-		// time via qemu-tiger3d (the QemuMac-emulated G4 7400 + Radeon 9700
+		// time via qemu-tiger-vm (the QemuMac-emulated G4 7400 + Radeon 9700
 		// PRO on Tiger 10.4, matthewdeaves/qemu#10). Root cause is more
 		// specific here than "shaders are slow": sprite.frag/wall.frag
 		// branch per-pixel (an if/else on a vertexColor threshold and again
@@ -1094,7 +1094,7 @@ static void change_screen_mode(int width, int height, int depth, bool nogl, bool
 		// just the branchy part, measured at 0.1 fps (bundle
 		// 20260927T132024Z-68629). The classic renderer runs normally on
 		// the same emulated card. This is VM evidence only: no real
-		// R300-class Mac (imac-g5, g5-panther/tiger/desktop, quad-tiger/
+		// R300-class Mac (g5-imac, g5-tower-panther/tiger/leopard, g5-quad-tiger/
 		// leopard) was available this session to reproduce it on real
 		// hardware -- treat it with the same caution as any VM-only
 		// rendering finding until a real 9700/9800/X300-X600 confirms it.

@@ -757,8 +757,8 @@ void RenderRasterize_Shader::render_node_floor_or_ceiling(clipping_window_data *
 		glTexCoordPointer(2, GL_FLOAT, 0, texcoord_array);
 
 		// GL_POLYGON, not GL_QUADS/GL_TRIANGLE_FAN: alephone#16, 2026-08-29,
-		// measured on real ATI R300-family hardware (imac-g5/Radeon 9600,
-		// g5-desktop/Radeon 9650, both real fps reports). `sample`-profiled
+		// measured on real ATI R300-family hardware (g5-imac/Radeon 9600,
+		// g5-tower-leopard/Radeon 9650, both real fps reports). `sample`-profiled
 		// during real gameplay: this exact call, for floor/ceiling polygons
 		// specifically (arbitrary N-gon, not the fixed-4 GL_QUADS walls use
 		// just below in render_node_side), was 28% of ALL sampled time,

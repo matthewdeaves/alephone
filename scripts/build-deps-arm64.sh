@@ -16,9 +16,9 @@ VMIN=11.0
 SDL_DIR="$PREFIX/sdl2"
 DEPS="$PREFIX/deps"
 SRC="$PREFIX/src"
-JOBS="$(sysctl -n hw.ncpu)"
 
 [ "$(uname -m)" = arm64 ] || { echo "build-deps-arm64.sh: needs an Apple Silicon Mac (uname -m says $(uname -m))" >&2; exit 1; }
+JOBS="$(sysctl -n hw.ncpu)"
 mkdir -p "$SRC" "$DEPS/lib" "$DEPS/include"
 
 sha256_ok() { echo "$1  $2" | shasum -a 256 -c - >/dev/null 2>&1; }

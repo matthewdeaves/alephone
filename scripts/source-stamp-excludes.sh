@@ -23,4 +23,6 @@ arm64-lease.sh
 arm64-lease-vm.sh
 arm64-pins.sh
 build-arm64.sh
-build-deps-arm64.sh'
+build-deps-arm64.sh
+gen-autotools.sh
+test-tooling.sh'

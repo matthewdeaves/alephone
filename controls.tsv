@@ -1,0 +1,4 @@
+# Example controls.tsv for a builtin-defaults port (Aleph One; same shape for Open Fodder, OpenRCT2, OpenSC2K).
+# `@builtin` is a LOGGED opt-out: the gate passes but prints the reason on every release. The reason must name where
+# the defaults are hard-coded and who verified them (the port's docs/CONTROLS.md + the live input smoke).
+@builtin	Aleph One compiles its default keyboard and mouse table into the engine (preferences defaults, no shipped cfg), so there is nothing in the image to replay; verified by docs/CONTROLS.md and the live input smoke

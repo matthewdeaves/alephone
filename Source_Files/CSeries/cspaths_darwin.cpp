@@ -73,6 +73,8 @@ static CFURLRef _copy_untranslocated_url(CFURLRef url)
 	if (is_translocated && create_original && is_translocated(url, &translocated, NULL) && translocated)
 		original = create_original(url, NULL);
 	dlclose(sec);
+	if (original && CFURLGetFileSystemRepresentation(original, true, (UInt8 *)path, MAXPATHLEN))
+		fprintf(stderr, "App Translocation: resolved %s\n", path);
 	return original;
 }
 

@@ -56,6 +56,8 @@ extern void launch_url_in_browser(const char *url);
 #if defined(__APPLE__) && defined(__MACH__)
 // Call before SDL_Init: stop AppKit opening argv entries as documents (alephone#39)
 extern void system_disable_argv_document_open();
+// Hide the Dock and menu bar while fullscreen, restore when not (alephone#68)
+extern void system_set_fullscreen_ui(bool fullscreen);
 #endif
 
 extern void pause_debug(void);

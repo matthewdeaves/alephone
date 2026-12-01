@@ -655,6 +655,9 @@ void shutdown_application(void)
 	IMG_Quit();
 #endif
 
+#if defined(__APPLE__) && defined(__MACH__)
+	system_set_fullscreen_ui(false);
+#endif
 	TTF_Quit();
 	SDL_Quit();
 

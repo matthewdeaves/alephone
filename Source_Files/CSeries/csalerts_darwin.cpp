@@ -72,3 +72,41 @@ void system_disable_argv_document_open()
 	if (dict) CFRelease(dict);
 	((msg_id)objc_msgSend)(pool, sel_registerName("release"));
 }
+
+// alephone#68: on Lion (10.7) the Dock was drawn over the bottom edge of the
+// desktop-fullscreen window, although the menu bar was hidden. Ask AppKit to
+// hide both while we are fullscreen: NSApplication presentation options on
+// 10.6+, SetSystemUIMode on 10.3 to 10.5. Chosen at run time (the same binary
+// runs on 10.3.9 to current), plain C runtime calls as above, and
+// SetSystemUIMode is looked up with dlsym so the Carbon framework is not
+// linked. A repeated call with the same value is a no-op.
+#include <dlfcn.h>
+
+void system_set_fullscreen_ui(bool fullscreen)
+{
+	static int applied = -1;
+	if (applied == (fullscreen ? 1 : 0))
+		return;
+	applied = fullscreen ? 1 : 0;
+
+	typedef id (*msg_id)(id, SEL);
+	typedef unsigned char (*msg_bool_sel)(id, SEL, SEL);
+	typedef void (*msg_void_ulong)(id, SEL, unsigned long);
+	typedef int (*set_ui_mode_fn)(unsigned int, unsigned int);
+
+	id app_class = (id)objc_getClass("NSApplication");
+	if (app_class) {
+		id app = ((msg_id)objc_msgSend)(app_class, sel_registerName("sharedApplication"));
+		SEL set_opts = sel_registerName("setPresentationOptions:");
+		if (app && ((msg_bool_sel)objc_msgSend)(app, sel_registerName("respondsToSelector:"), set_opts)) {
+			// NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar
+			// (default = 0); the menu bar cannot be hidden without the Dock.
+			((msg_void_ulong)objc_msgSend)(app, set_opts, fullscreen ? (2UL | 8UL) : 0UL);
+			return;
+		}
+	}
+	// 10.3 to 10.5: kUIModeNormal = 0, kUIModeAllHidden = 3
+	set_ui_mode_fn set_ui_mode = (set_ui_mode_fn)dlsym(RTLD_DEFAULT, "SetSystemUIMode");
+	if (set_ui_mode)
+		set_ui_mode(fullscreen ? 3 : 0, 0);
+}

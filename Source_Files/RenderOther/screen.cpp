@@ -1227,6 +1227,9 @@ static void change_screen_mode(int width, int height, int depth, bool nogl, bool
 	}
 #endif
 	} // end if need_window
+#if defined(__APPLE__) && defined(__MACH__)
+	system_set_fullscreen_ui(screen_mode.fullscreen);
+#endif
 	if (nogl || screen_mode.acceleration == _no_acceleration) {
 		if (!main_render) {
 			main_render = SDL_CreateRenderer(main_screen, -1, 0);

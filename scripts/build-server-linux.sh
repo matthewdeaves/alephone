@@ -73,7 +73,7 @@ DOCKER_DEFAULT_PLATFORM=linux/amd64 docker build -t "$IMAGE" -f scripts/docker/s
 # image) -- deleting the .so removes the ambiguity outright.
 echo "[2/3] Compiling standalone_hub inside container..."
 if [ "$ARCH" = "x86_64" ]; then
-	docker run --rm \
+	docker run --rm --init \
 		-v "$REPO_ROOT:/workspace:ro" \
 		-v "$WORK_DIR:/build" \
 		-w /build \
@@ -102,7 +102,7 @@ if [ "$ARCH" = "x86_64" ]; then
 			cp Source_Files/standalone_hub /build/alephone-server
 		'
 else
-	docker run --rm \
+	docker run --rm --init \
 		-v "$REPO_ROOT:/workspace:ro" \
 		-v "$WORK_DIR:/build" \
 		-w /build \

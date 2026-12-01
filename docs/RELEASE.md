@@ -16,3 +16,6 @@ The Developer ID flow is in old-mac-build-host `docs/notarization.md`; follow it
 - Dylib compatibility versions must not exceed what the OS at the slice's minos ships. The i386 slice's libiconv (compat 7.0.0 against Tiger's 5.0.0) is the known case.
 - Attach the `notary-precheck` output to every draft, and do not hand a draft whose precheck fails to PlayBook.
 - Ad-hoc builds are not notarisable. They ship as Classic-Mac DMGs, which keep `Fix Launch Problems.command` for the quarantine flag.
+
+## Release gates in package-dmg.sh
+After `hdiutil create`, `scripts/package-dmg.sh` runs `scripts/check-controls.sh` on the DMG (a failure deletes the DMG; `controls.tsv` is an `@builtin` opt-out because the defaults are compiled into the engine) and `scripts/notary-precheck.sh` (7z and python3, run through `oldmac-tools:local` when 7z is not installed). The precheck output is written to `dist/<dmg-basename>.notary-precheck.txt`: attach it to the draft with `gh release upload <tag> <file>`. A FAIL does not block an ad-hoc draft, but say "not notarisable as is: notary-precheck FAIL, see attached" in the draft body. The notary-precheck shim needs a `shared-scripts.pin` at shared-v51 or later.

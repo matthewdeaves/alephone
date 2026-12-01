@@ -25,3 +25,8 @@ Marathon 1/2/Infinity on the current Aleph One engine, forked from `Aleph-One-Ma
 - VM → `docs/VM-TIGER.md`
 - Server → `SERVER.md`
 - Upstream engine docs (Lua, MML, netgame) → `docs/`
+
+## Gate
+- Own git worktree per agent. Run `git config core.hooksPath .githooks` once per clone.
+- Push with `scripts/push.sh` (runs `tests/gate.sh` first, then `git push`; a plain `git push` runs the gate in `.githooks/pre-push`). The gate is hermetic: tooling fixture tests, `tests/test-standard.sh` (pin, shared.sh identical to the pin, controls.tsv, shims, no `--handoff`, DMGs HFS+/SPUD) and shellcheck (docker; SKIP without it).
+- Release DMGs: `scripts/package-dmg.sh` runs the controls gate (fail = no DMG) and `scripts/notary-precheck.sh` (output saved beside the DMG, attach it to the draft); notarisation policy is in `docs/RELEASE.md`.

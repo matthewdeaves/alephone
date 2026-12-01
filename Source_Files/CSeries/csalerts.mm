@@ -74,14 +74,3 @@ void system_disable_argv_document_open()
 		[[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
 	}
 }
-
-// alephone#68: the Xcode build's copy of csalerts_darwin.cpp's fullscreen hook
-// (Xcode targets are 10.6+, so presentation options are always available).
-void system_set_fullscreen_ui(bool fullscreen)
-{
-	if ([NSApp respondsToSelector:@selector(setPresentationOptions:)]) {
-		[NSApp setPresentationOptions:fullscreen
-			? (NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar)
-			: NSApplicationPresentationDefault];
-	}
-}

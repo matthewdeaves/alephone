@@ -72,3 +72,26 @@ void system_disable_argv_document_open()
 	if (dict) CFRelease(dict);
 	((msg_id)objc_msgSend)(pool, sel_registerName("release"));
 }
+
+// alephone#68: on Lion (10.7) and Mountain Lion (10.8) the Dock was drawn over
+// the bottom edge of the desktop-fullscreen window (menu bar hidden). SDL2
+// uses a Lion fullscreen Space there by default, and the Dock then shows over
+// our window. SDL's older fullscreen path (a shielding-level window, which
+// covers the Dock and menu bar) is what the other old-Mac ports use and is
+// clean on Lion, so ask for it on those two releases only. Environment, not an
+// SDL call, so no SDL header is needed here and a user's own setting wins
+// (overwrite = 0). Must run before SDL_Init.
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <stdlib.h>
+
+void system_prefer_legacy_fullscreen()
+{
+	char rel[32] = "";
+	size_t len = sizeof(rel);
+	if (sysctlbyname("kern.osrelease", rel, &len, NULL, 0) != 0)
+		return;
+	int darwin = atoi(rel);	// 11 = Lion, 12 = Mountain Lion
+	if (darwin == 11 || darwin == 12)
+		setenv("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0", 0);
+}

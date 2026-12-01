@@ -284,6 +284,7 @@ void initialize_application(void)
 
 #if defined(__APPLE__) && defined(__MACH__)
 	system_disable_argv_document_open();
+	system_prefer_legacy_fullscreen();
 #endif
 
 	// Initialize SDL

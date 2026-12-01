@@ -178,3 +178,6 @@ get_data_path(kPathDefaultData) in cspaths_darwin.cpp uses CFBundleCopyBundleURL
 Fix, package-dmg.sh, 3 passes: db8549f0 hidden dotfile sidecar (lost on drag), b2fe710f inlined clear+lsregister -f, 94d9dc20 in app dir.
 Shipped release-20260902-fat-5; deployed + smoke-tested on a modern Intel Mac (quarantine cleared, launched).
 Open: app needed two launch attempts after the fix script; not root-caused.
+
+## 2026-12-01 The DMG no longer ships "Fix Launch Problems.command"
+Decision (Matt): notarised apps find their data without the helper, tested on a modern Mac with other ports. Removed scripts/bundle/Fix-Launch-Problems.command, its copy step in package-dmg.sh, and the troubleshooting text in the in-DMG README.txt (now: drag the folder, add data, open the app, approve the usual download prompt on 10.12+). The fleet's own clear-launch-quarantine step in package-dmg.sh stays (codesign needs a clean tree). Engine slices are unchanged; only packaging files changed after the 290492ace952 source stamp was taken.

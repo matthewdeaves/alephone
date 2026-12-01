@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# pre-push: run the gate unless scripts/push.sh already vouched for this exact tree.
+# Enable once per clone: git config core.hooksPath .githooks
+REPO="$(git rev-parse --show-toplevel)"
+cd "$REPO" || exit 1
+tree="$(git rev-parse 'HEAD^{tree}')"
+if [ -z "$(git status --porcelain)" ] && [ "$(cat "$(git rev-parse --git-path gate-passed)" 2>/dev/null)" = "$tree" ]; then
+	exit 0
+fi
+exec bash tests/gate.sh </dev/null

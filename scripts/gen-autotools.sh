@@ -9,7 +9,7 @@ OUT="$(realpath -m "${1:?usage: $0 <out.tar>}")"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 git -C "$REPO_ROOT" archive --format=tar HEAD | tar -x -C "$WORK"
-docker run --rm --network host -v "$WORK:/w" -w /w ubuntu:24.04 bash -c '
+docker run --rm --init --network host -v "$WORK:/w" -w /w ubuntu:24.04 bash -c '
 	apt-get update -qq >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
 		autoconf automake libtool autoconf-archive pkgconf >/dev/null &&
 	autoreconf -i >/dev/null 2>&1 && rm -rf autom4te.cache && chown -R "$0:$1" /w' "$(id -u)" "$(id -g)"

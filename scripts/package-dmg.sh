@@ -337,6 +337,34 @@ else
 		"$DMG_PATH"
 fi
 
+# Release gates on the DMG just built (old-mac-build-host docs/controls-gate.md, docs/notarization.md).
+# Both read the image with 7z + python3: run them in the oldmac-tools container when 7z is not installed.
+tools_run () {
+	if command -v 7z >/dev/null 2>&1 || command -v 7zz >/dev/null 2>&1; then "$@"
+	elif command -v docker >/dev/null 2>&1; then
+		docker run --rm --init -u "$(id -u):$(id -g)" -e HOME=/tmp \
+			-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e 'GIT_CONFIG_VALUE_0=*' \
+			-v "$REPO_ROOT:$REPO_ROOT" -v "$DIST_DIR:$DIST_DIR" -w "$REPO_ROOT" \
+			${OLDMAC_BUILDHOST_REPO:+-v "$OLDMAC_BUILDHOST_REPO:$OLDMAC_BUILDHOST_REPO:ro" -e OLDMAC_BUILDHOST_REPO} \
+			oldmac-tools:local "$@"
+	else echo "package-dmg.sh: no 7z and no docker; run $1 in oldmac-tools:local" >&2; return 2; fi
+}
+# Controls: a failure means no DMG is published, so the image is removed.
+if ! tools_run "$REPO_ROOT/scripts/check-controls.sh" "$DMG_PATH"; then
+	echo "package-dmg.sh: controls gate FAILED; removing $DMG_PATH" >&2
+	rm -f "$DMG_PATH"
+	exit 1
+fi
+# Notarisation precheck: never blocks an ad-hoc Classic-Mac draft, but the full output is saved next
+# to the DMG (attach it: gh release upload <tag> "<dmg>.notary-precheck.txt") and a FAIL is printed
+# loudly. A draft with a FAIL is "not notarisable as is" and must not go to PlayBook.
+PRECHECK_TXT="${DMG_PATH%.dmg}.notary-precheck.txt"
+tools_run "$REPO_ROOT/scripts/notary-precheck.sh" "$DMG_PATH" > "$PRECHECK_TXT" 2>&1; PRECHECK_RC=$?
+tail -3 "$PRECHECK_TXT"
+if [ "$PRECHECK_RC" -ne 0 ]; then
+	echo "!! notary-precheck did not PASS (rc=$PRECHECK_RC): NOT notarisable as is. Say so in the draft body and do not hand it to PlayBook. Full output: $PRECHECK_TXT" >&2
+fi
+
 echo "================================================================"
 echo "DMG successfully created:"
 echo "  $DMG_PATH"

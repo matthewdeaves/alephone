@@ -316,6 +316,11 @@ cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/Aleph One/README.txt"
 # data was rsync'd from /tmp, which may itself have picked up the attribute).
 "$REPO_ROOT/scripts/shared.sh" clear-launch-quarantine.sh "$STAGE_DIR"
 
+# The DMG must not ship the old launch-fix helper (notarised apps do not need it).
+if [ -n "$(find "$STAGE_DIR" -iname '*Fix*Launch*' -print -quit)" ]; then
+	echo "package-dmg: a 'Fix Launch' file is in the staged tree; the DMG must not carry it" >&2; exit 1
+fi
+
 echo "[2/2] Creating DMG disk image..."
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 rm -f "$DMG_PATH"

@@ -19,6 +19,9 @@
 
 */
 
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <stdlib.h>
 #import <Cocoa/Cocoa.h>
 #include "cstypes.h"
 #include "csalerts.h"
@@ -73,4 +76,16 @@ void system_disable_argv_document_open()
 	@autoreleasepool {
 		[[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
 	}
+}
+
+// alephone#68: the Xcode build's copy of csalerts_darwin.cpp's hook (see the comment there).
+void system_prefer_legacy_fullscreen()
+{
+	char rel[32] = "";
+	size_t len = sizeof(rel);
+	if (sysctlbyname("kern.osrelease", rel, &len, NULL, 0) != 0)
+		return;
+	int darwin = atoi(rel);
+	if (darwin == 11 || darwin == 12)
+		setenv("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0", 0);
 }

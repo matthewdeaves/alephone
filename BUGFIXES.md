@@ -4,6 +4,12 @@ Search by date or keyword; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## 2026-12-01 Lion: the Dock drew over the fullscreen window
+Symptom: on Lion 10.7.5, -f (and the default desktop fullscreen) showed the scenario chooser and the game with the menu bar hidden but the Dock drawn over the bottom edge.
+Root cause: SDL 2.0.22's Cocoa backend uses a Lion fullscreen Space by default on 10.7+ (allow_spaces, SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES). In that mode the Dock showed over our window. NSApp setPresentationOptions: from the engine did not change it (tried first, no effect).
+Fix: system_prefer_legacy_fullscreen() (csalerts_darwin.cpp / csalerts.mm) sets SDL_VIDEO_MAC_FULLSCREEN_SPACES=0 before SDL_Init on Darwin 11 and 12 (Lion, Mountain Lion) only, never overriding a value the user already set. SDL's legacy path puts a shielding-level window over the Dock and menu bar.
+Evidence: 1.2.2 binary on Lion, default vs SDL_VIDEO_MAC_FULLSCREEN_SPACES=0: Dock present vs absent, in the chooser and in game. 10.9 and later were not observed with the bug and are left on SDL's default.
+
 ## 2026-11-30 TERM/INT/HUP: deferred quit, never the "quit without saving?" dialog
 Fleet rule (one TERM stops a game, never KILL a GL game on a PowerPC Mac) needs every game to quit on one TERM. Aleph One relied on SDL's TERM/INT handler posting SDL_QUIT: the scenario chooser and menus quit, but in a single-player game SDL_QUIT opens the "quit without saving?" dialog, so a TERMed game stayed up for good and HUP (no SDL handler) killed it with no teardown. Fix in Source_Files/shell.cpp: TERM/INT/HUP handlers only set a flag and chain to SDL's handler (re-armed, since SDL 2.0.3 re-installs its own with signal()); main_event_loop ends a game in progress with _close_game (no dialog) and then quits. Probe before the fix: v1.2.1 at the chooser on a Tiger G4 quit on one TERM. Test: tests/test-tooling.sh compiles the handler block.
 

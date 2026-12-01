@@ -312,12 +312,6 @@ cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/README.txt"
 cp "$REPO_ROOT/scripts/bundle/README.txt" "$STAGE_DIR/Aleph One/README.txt"
 [ ! -f "$REPO_ROOT/docs/CONTROLS.md" ] || cp "$REPO_ROOT/docs/CONTROLS.md" "$STAGE_DIR/Aleph One/CONTROLS.txt"
 
-# The DMG itself is quarantined by Safari, so the strip below cannot help a real
-# download; ship a self-contained double-click fix inside the "Aleph One" folder
-# (BUGFIXES.md, alephone#5).
-cp "$REPO_ROOT/scripts/bundle/Fix-Launch-Problems.command" "$STAGE_DIR/Aleph One/Fix Launch Problems.command"
-chmod +x "$STAGE_DIR/Aleph One/Fix Launch Problems.command"
-
 # Defense in depth: strip quarantine from the whole staged tree (scenario
 # data was rsync'd from /tmp, which may itself have picked up the attribute).
 "$REPO_ROOT/scripts/shared.sh" clear-launch-quarantine.sh "$STAGE_DIR"

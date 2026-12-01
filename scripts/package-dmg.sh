@@ -28,6 +28,12 @@ PY
 }
 cd "$REPO_ROOT"
 
+# The DMG host is a fleet Mac: claim it for the whole run (released on every exit), like every script
+# that drives one (old-mac-build-host tests/test-bench-lock.sh fails on an unclaimed ssh/rsync).
+if [ -n "${ALEPHONE_DMG_HOST:-}" ] && [ "${RETRO_BENCH_LOCK:-}" != "$ALEPHONE_DMG_HOST" ]; then
+	exec "$REPO_ROOT/scripts/shared.sh" pick-bench-host.sh --run "$ALEPHONE_DMG_HOST" "alephone package-dmg (no launch)" -- "$0" "$@"
+fi
+
 # --match keeps a server-vX.Y.Z tag out of the client DMG name (BUGFIXES.md, alephone#9).
 VERSION="$(git describe --tags --always --dirty --match 'release-*' --match 'v[0-9]*' 2>/dev/null || echo "1.11")"
 DIST_DIR="$REPO_ROOT/dist"

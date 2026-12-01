@@ -4,6 +4,10 @@ Search by date or keyword; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## 2026-12-01 package-dmg.sh drove the DMG host without claiming it
+Symptom: with `ALEPHONE_DMG_HOST` set, `scripts/package-dmg.sh` ssh'd and rsynced to a fleet Tiger Mac with no claim, so it could run over another session on that Mac; old-mac-build-host's gate (`tests/test-bench-lock.sh`, "a script drives a fleet machine without claiming it") failed on it for every checkout.
+Fix: the script re-execs itself under `scripts/shared.sh pick-bench-host.sh --run "$ALEPHONE_DMG_HOST"` (guarded by `RETRO_BENCH_LOCK`), the same pattern as the other ports' make-dmg.sh; without `ALEPHONE_DMG_HOST` nothing changes.
+
 ## 2026-12-01 Lion: the Dock drew over the fullscreen window
 Symptom: on Lion 10.7.5, -f (and the default desktop fullscreen) showed the scenario chooser and the game with the menu bar hidden but the Dock drawn over the bottom edge.
 Root cause: SDL 2.0.22's Cocoa backend uses a Lion fullscreen Space by default on 10.7+ (allow_spaces, SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES). In that mode the Dock showed over our window. NSApp setPresentationOptions: from the engine did not change it (tried first, no effect).

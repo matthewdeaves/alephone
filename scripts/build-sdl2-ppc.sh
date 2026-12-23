@@ -20,8 +20,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # (src/file/cocoa/SDL_rwopsbundlesupport.m) -- do not reintroduce the local
 # patches on top of this, they would be redundant or conflict.
 DEPS_SDL_REPO="https://github.com/matthewdeaves/SDL.git"
-DEPS_SDL_TAG="retro/panther-ppc-sdl1-fix-v2"
-PIN=1b299830ce15b9d4e8bf7bee3c14436ed5376506
+# v3 = v2 plus the SDL_GetTicks overflow fix (BUGFIXES 2026-12-23).
+DEPS_SDL_TAG="retro/panther-ppc-timer-fix-v3"
+PIN=804049d8ac991512fd5afc0d9c920de31d820eb3
 # Without an exported claim, the release falls back to identity matching and can
 # drop another alephone session's claim (build-host#7): fleet_acquire_build_host exports one.
 fleet_acquire_build_host "alephone SDL2 PPC"

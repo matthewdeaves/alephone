@@ -4,6 +4,12 @@ Search by date or keyword; entries are newest first.
 Archive: `docs/archive/BUGFIXES.md`.
 Dates added to undated accounts identify their recorded evidence or first Git record, not a newly inferred incident date.
 
+## 2026-12-23 SDL clock overflow on PowerPC
+Symptom: `SDL_GetTicks` jumped back to near zero after 7 to 17 minutes on PowerPC (sooner on a faster timebase), so waits and animations could freeze.
+Cause: PowerPC `mach_timebase_info` has a numer of about 1e9, so elapsed * numer overflowed 64 bits in SDL's `src/timer/unix/SDL_systimer.c`.
+Fix: `scripts/build-sdl2-ppc.sh` pins SDL `804049d8` (tag `retro/panther-ppc-timer-fix-v3`), which does the sum in double.
+Evidence: a numeric check over 30 days at five PowerPC clock rates has no jump and no error above 1 ms, and the fixed SDL compiles with the 10.3.9 SDK. Released builds up to today still have the old SDL; the next release needs its PowerPC slices rebuilt.
+
 ## 2026-12-01 package-dmg.sh drove the DMG host without claiming it
 Symptom: with `ALEPHONE_DMG_HOST` set, `scripts/package-dmg.sh` ssh'd and rsynced to a fleet Tiger Mac with no claim, so it could run over another session on that Mac; old-mac-build-host's gate (`tests/test-bench-lock.sh`, "a script drives a fleet machine without claiming it") failed on it for every checkout.
 Fix: the script re-execs itself under `scripts/shared.sh pick-bench-host.sh --run "$ALEPHONE_DMG_HOST"` (guarded by `RETRO_BENCH_LOCK`), the same pattern as the other ports' make-dmg.sh; without `ALEPHONE_DMG_HOST` nothing changes.
